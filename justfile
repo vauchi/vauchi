@@ -1152,11 +1152,16 @@ release-chain-status version="":
     echo "═══ End ═══"
 
 # Run security audit
+# Decides as CI's security:audit and security:deny do (ADR-086 amendment
+# 2026-11-29, vauchi/private#1277): deny.toml is the one exception list,
+# cargo-audit gets its ignores from it, and advisories are checked with
+# every feature so cargo-deny sees what cargo-audit reads from the lockfile.
 [group('extended')]
 [script]
 audit repo='':
     set -euo pipefail
     source scripts/scripts/resolve-repo.sh
+    checker="$PWD/scripts/scripts/check-advisory-exceptions.py"
     RUST_REPOS="$(repos_by_toolchain rust)"
     if [[ -z "{{repo}}" ]]; then
         repos="$RUST_REPOS"
@@ -1169,11 +1174,28 @@ audit repo='':
     for r in $repos; do
         dir=$(repo_dir "$r")
         echo "═══ audit: $r ═══"
-        if ! (cd "$dir" && cargo audit --deny warnings 2>&1); then
+        ignores=""
+        if [[ -f "$dir/deny.toml" ]]; then
+            if [[ ! -f "$checker" ]]; then
+                echo "ERROR: $checker is missing; it reads deny.toml's exceptions (vauchi/scripts!803)" >&2
+                failed=1
+                continue
+            fi
+            if ! ignores=$(python3 "$checker" audit-flags "$dir/deny.toml"); then
+                echo "ERROR: cannot read the advisory exceptions in $r/deny.toml" >&2
+                failed=1
+                continue
+            fi
+        fi
+        # shellcheck disable=SC2086 # each flag and advisory ID is one word
+        if ! (cd "$dir" && cargo audit --deny warnings $ignores 2>&1); then
             echo "ERROR: cargo audit failed for $r" >&2
             failed=1
         fi
-        if ! (cd "$dir" && cargo deny check 2>&1); then
+        deny_failed=0
+        (cd "$dir" && cargo deny --all-features check advisories 2>&1) || deny_failed=1
+        (cd "$dir" && cargo deny check bans licenses sources 2>&1) || deny_failed=1
+        if [[ "$deny_failed" -ne 0 ]]; then
             echo "ERROR: cargo deny check failed for $r" >&2
             failed=1
         fi
