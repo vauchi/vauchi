@@ -333,7 +333,7 @@ mobile = false
 ops = ["build", "test", "lint"]
 scenario_root = true
 profile = true
-description = "Independent Android display library; initial import under review"
+description = "Independent Android display library (Kotlin/Compose)"
 
 [[repo]]
 name = "windows-hw"

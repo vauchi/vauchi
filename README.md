@@ -82,7 +82,7 @@ numbers, or any content.
 | [apple-hw/](apple-hw/) | Hardware shell for iOS and macOS (CoreBluetooth, Core NFC, AVFoundation) |
 | [apple-display/](apple-display/) | Shared SwiftUI rendering library with iOS and macOS adapters |
 | [android-hw/](android-hw/) | Hardware shell for Android (Bluetooth LE, NFC/HCE, CameraX) |
-| [android-display/](android-display/) | Independent Android display library; initial import under review |
+| [android-display/](android-display/) | Independent Android display library (Kotlin/Compose) |
 | [windows-hw/](windows-hw/) | Hardware shell for Windows (WinRT Bluetooth LE, WinSCard, MediaCapture) |
 | [windows-display/](windows-display/) | WinUI 3 display shell library that renders the contract (ADR-078) |
 | [contract/](contract/) | The shell contract: Command/Event schema, fixtures, generated types (ADR-078) |
