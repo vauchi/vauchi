@@ -42,6 +42,15 @@ class ComponentRepoCoverageTests(unittest.TestCase):
         }
         self.assertEqual(missing, {})
 
+    def test_no_repo_argument_at_workspace_root_selects_all_build_targets(self):
+        result = subprocess.run(
+            ["bash", "-c", 'source scripts/scripts/resolve-repo.sh; resolve_repo "" build'],
+            cwd=ROOT, capture_output=True, text=True, timeout=15,
+        )
+        expected = [name for name, entry in self.registry().items() if "build" in entry.get("ops", [])]
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.split(), expected)
+
     def test_standalone_resolver_knows_each_component_without_the_registry(self):
         for shell in ("bash", "zsh"):
             if shutil.which(shell) is None:
