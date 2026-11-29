@@ -11,6 +11,7 @@ the root repo's main, a commit that has to be undone by hand.
 
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -121,3 +122,48 @@ class GitMainWipTests(unittest.TestCase):
             git(self.sub, "log", "-1", "--format=%s", "feature/work").startswith("wip: checkpoint"),
             "the feature branch keeps its work as a WIP commit",
         )
+
+    def test_every_app_hardware_and_display_clone_is_switched_to_main(self) -> None:
+        components = (
+            "android-display", "android-hw", "apple-display", "apple-hw",
+            "cli-display", "gtk-display", "linux-app", "linux-hw", "qt-display",
+            "tui-display", "windows-app", "windows-display", "windows-hw",
+        )
+        for name in components:
+            repo = self.ws / name
+            make_repo(repo, self.ws.parent / f"{name}.git")
+            git(repo, "switch", "-q", "-c", "feature/component")
+        result = self.run_main_wip()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual({name: git(self.ws / name, "branch", "--show-current") for name in components},
+                         {name: "main" for name in components})
+
+    def test_a_gitfile_clone_is_switched_like_a_git_directory_clone(self) -> None:
+        repo = self.ws / "future-display"
+        make_repo(repo, self.ws.parent / "future-display.git")
+        metadata = self.ws.parent / "future-display-metadata"
+        shutil.move(str(repo / ".git"), metadata)
+        (repo / ".git").write_text(f"gitdir: {metadata}\n", encoding="utf-8")
+        git(repo, "switch", "-q", "-c", "feature/component")
+        result = self.run_main_wip()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+
+    def test_a_rejected_wip_hook_stops_before_switching_the_dirty_repo(self) -> None:
+        hooks = self.sub / ".git" / "review-hooks"
+        hooks.mkdir()
+        hook = hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\necho deliberate-hook-refusal >&2\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        git(self.sub, "config", "core.hooksPath", str(hooks))
+        result = self.run_main_wip()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("deliberate-hook-refusal", result.stdout + result.stderr)
+        self.assertEqual(git(self.sub, "branch", "--show-current"), "feature/work")
+        self.assertEqual((self.sub / "README").read_text(), "edited on a feature branch\n")
+
+    def test_a_failed_pull_makes_the_main_recipe_fail(self) -> None:
+        git(self.sub, "remote", "set-url", "origin", str(self.ws.parent / "missing-origin.git"))
+        result = self.run_main_wip()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("FAIL core", result.stdout)
