@@ -23,13 +23,13 @@
 include:
   - template: Security/Secret-Detection.gitlab-ci.yml
   - project: 'vauchi/scripts'
-    ref: 9adf5b8e9cd596075e3e5a34dc25971674c13628
+    ref: 976b7e650f79906a6d0f780cbe8698204da268f8
     file:
       - '/ci-templates/reuse.yml'
       - '/ci-templates/github-mirror.yml'
 
 variables:
-  VAUCHI_SCRIPTS_REF: "9adf5b8e9cd596075e3e5a34dc25971674c13628"
+  VAUCHI_SCRIPTS_REF: "976b7e650f79906a6d0f780cbe8698204da268f8"
 
 # Superseded pipelines auto-cancel so stale runs don't hog shared runners
 # (the dominant queue-time cause). Jobs are interruptible by default and
@@ -67,7 +67,7 @@ test:release-gates:
   before_script:
     # procps: rig-lib.sh reads a holder's start time with ps -o lstart,
     # which BusyBox ps lacks.
-    - apk add --no-cache bash git jq just python3 procps
+    - apk add --no-cache bash git jq just python3 procps ripgrep
   script:
     # A SHA pin, like Core's (private#994): --branch cannot fetch one.
     - git -C . init -q scripts && git -C scripts remote add origin "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/vauchi/scripts.git" && git -C scripts fetch -q --depth 1 origin "$VAUCHI_SCRIPTS_REF" && git -C scripts checkout -q --detach FETCH_HEAD
@@ -95,6 +95,11 @@ test:release-gates:
     - JUST_UNSTABLE=1 just blog test
     - python3 -m unittest tests/test_backup_recipe_authority.py
     - python3 -m unittest tests/test_repos_registry.py
+    - python3 -m unittest tests/test_component_repo_coverage.py
+    - JUST_UNSTABLE=1 python3 -m unittest tests/test_component_dispatch.py
+    - JUST_UNSTABLE=1 python3 -m unittest tests/test_component_lifecycle.py
+    - JUST_UNSTABLE=1 python3 -m unittest tests/test_component_search.py
+    - python3 -m unittest tests/test_check_recipe_fail_closed.py
     - python3 -m unittest tests/test_session_init_sweep.py
     - python3 -m unittest tests/test_renamed_repos_lib.py
     - python3 -m unittest tests/test_mr_ready_queue_trains.py

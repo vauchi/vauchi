@@ -146,9 +146,21 @@ session-init:
     echo ""
     echo "── fetch ──"
     source scripts/scripts/for-each-repo.sh
-    _fetch_repo() { local label="$1" dir="$2"; git -C "$dir" fetch --all --prune --quiet 2>/dev/null; }
+    FETCH_FAILURES=$(mktemp -d "${TMPDIR:-/tmp}/vauchi-fetch.XXXXXX")
+    _fetch_repo() {
+        local label="$1" dir="$2"
+        if ! git -C "$dir" fetch --all --prune --quiet 2>/dev/null; then
+            printf '  WARNING: could not fetch %s\n' "$label" > "$FETCH_FAILURES/${label//\//_}"
+        fi
+    }
     for_each_repo_parallel _fetch_repo
-    echo "  All repos fetched + pruned"
+    if [[ -n "$(ls -A "$FETCH_FAILURES")" ]]; then
+        cat "$FETCH_FAILURES"/*
+        WARN=1
+    else
+        echo "  All repos fetched + pruned"
+    fi
+    rm -r "$FETCH_FAILURES"
 
     # Record repo HEADs for staleness check
     SESSION_HEADS=".claude/.session-heads"
@@ -1385,15 +1397,25 @@ clone-repos:
     # name beside it would leave two checkouts.
     source just/renamed-repos-lib.sh
     migrate_renamed_repo_dirs .
+    # Fresh meta-repo clones need the query helper before reading the
+    # registry. This single bootstrap dependency owns the shared helpers.
+    if [[ ! -d scripts ]]; then
+        git clone "{{gitlab_base}}/scripts.git" scripts
+    fi
+    # A registry failure must not be reported as a successful empty setup.
+    PUBLIC_REPOS=$(python3 scripts/scripts/lib/repo-registry.py public)
+    TOOLING_REPOS=$(python3 scripts/scripts/lib/repo-registry.py tooling-clones)
+    FAILED=0
     echo "Cloning public repositories..."
-    for repo in {{public_repos}}; do
+    for repo in $PUBLIC_REPOS; do
         if [[ -d "$repo" ]]; then
             echo "  $repo (exists)"
         else
             if git clone "{{gitlab_base}}/$repo.git" "$repo" 2>/dev/null; then
                 echo "  $repo (cloned)"
             else
-                echo "  $repo (skipped)"
+                echo "  ERROR: $repo clone failed" >&2
+                FAILED=1
             fi
         fi
     done
@@ -1408,7 +1430,7 @@ clone-repos:
         fi
     fi
     echo "Cloning tooling repositories..."
-    for entry in {{tooling_repos}}; do
+    for entry in $TOOLING_REPOS; do
         url="${entry%%,*}"
         dir="${entry##*,}"
         if [[ -d "$dir" ]]; then
@@ -1417,10 +1439,12 @@ clone-repos:
             if git clone "$url" "$dir" 2>/dev/null; then
                 echo "  $dir (cloned)"
             else
-                echo "  $dir (skipped)"
+                echo "  ERROR: $dir clone failed" >&2
+                FAILED=1
             fi
         fi
     done
+    exit "$FAILED"
 
 # Install markdown-plan CLI tool
 [private]

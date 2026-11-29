@@ -32,7 +32,7 @@ public_repos := `python3 scripts/scripts/lib/repo-registry.py public 2>/dev/null
 private_repo := "private"
 
 # Tooling repositories (url,dir format, outside vauchi group)
-tooling_repos := "git@gitlab.com:vauchi/utils/drift-detector.git,utils/drift-detector git@gitlab.com:vauchi/utils/markdown-plan.git,utils/markdown-plan git@gitlab.com:vauchi/utils/rqrr.git,utils/rqrr git@gitlab.com:vauchi/utils/spake2.git,utils/spake2"
+tooling_repos := `python3 scripts/scripts/lib/repo-registry.py tooling-clones 2>/dev/null || true`
 
 # Device names (single source of truth for all recipes)
 ios_simulator := "iPhone 17 Pro"
@@ -152,7 +152,7 @@ check *args:
     # Layer 1 reachability gate — core-scoped, so only runs when
     # the caller targeted core (or all repos). Keeps `just check
     # <non-core-repo>` fast. Plan Task 1.4 Step 3.
-    if [ -z "${_QR_REPO:-}" ] || [ "${_QR_REPO:-}" = "core" ]; then
+    if [ -z "${_QR_REPO:-}" ] || [ "${_QR_REPO:-}" = "core" ] || [ "${_QR_REPO:-}" = all ]; then
         just reachability
         # Core CI's check:ignored-results ratchet, run here so a new
         # let_underscore_must_use allow fails before the push (private#1161).
@@ -509,9 +509,12 @@ lint *args:
                     # `|| return 1` on every checker — see the rust arm above.
                     (cd "$dir" && ./gradlew lint 2>&1) || return 1
                     # §1A pure-renderer guard — fences view-layer
-                    # `.isImported` reads. Only meaningful for the
-                    # `android` repo (scope: app/src/main/kotlin/app/vauchi/ui/).
-                    if [[ "$r" == "android" ]]; then
+                    # `.isImported` reads in the app and independent display.
+                    if [[ "$r" == "android" || "$r" == "android-display" ]]; then
+                        if [[ "$r" == "android-display" ]]; then
+                            local VAUCHI_ANDROID_DISPLAY_ROOT="$dir"
+                            export VAUCHI_ANDROID_DISPLAY_ROOT
+                        fi
                         scripts/scripts/check-no-isimported-in-views.sh "$(pwd)" 2>&1 || return 1
                         # G5 lint guard — fences view-layer reads of
                         # isVerified / isRecoveryTrusted / isHidden /
@@ -2717,38 +2720,57 @@ concept name:
     echo "Concept: {{ name }}"
     echo "Aliases: ${unique[*]}"
     echo "Pattern: $pattern"
+    # Public registry roots include native components without exposing
+    # private source. Search each checkout in its own language.
+    source scripts/scripts/resolve-repo.sh
+    roots=()
+    for repo in $(python3 scripts/scripts/lib/repo-registry.py public); do
+        dir=$(repo_dir "$repo")
+        [[ ! -d "$dir" ]] || roots+=("$dir")
+    done
     echo ""
     echo "── Feature scenarios ──"
     rg -i "$pattern" features/ --glob '*.feature' -n --color=never 2>/dev/null | grep -iE "Scenario|Feature:" | head -30 || echo "  (none)"
     echo ""
     echo "── Tests ──"
-    rg -i "$pattern" core/vauchi-core/tests/ core/vauchi-platform/tests/ e2e/ cli-display/ tui-display/ relay/ gtk-display/tests/ \
-        --glob '*.rs' -l --color=never 2>/dev/null | head -20 || echo "  (none)"
+    if [[ ${#roots[@]} -gt 0 ]]; then
+        rg -i "$pattern" "${roots[@]}" --glob '*.{rs,kt,java,swift,cs,cpp,h,hpp,c}' -l --color=never 2>/dev/null \
+            | grep -Ei '(^|/)(tests?|Tests?)(/|[^/]*\.)|Tests?\.[^/]+$|_test\.' | head -20 || echo "  (none)"
+    fi
     echo ""
     echo "── Source ──"
-    rg -i "$pattern" core/vauchi-core/src/ relay/src/ gtk-display/src/ \
-        --glob '*.rs' -l --color=never 2>/dev/null | head -20 || echo "  (none)"
+    if [[ ${#roots[@]} -gt 0 ]]; then
+        rg -i "$pattern" "${roots[@]}" --glob '*.{rs,kt,java,swift,cs,cpp,h,hpp,c}' -l --color=never 2>/dev/null \
+            | grep -Eiv '(^|/)(tests?|Tests?)(/|[^/]*\.)|Tests?\.[^/]+$|_test\.' | head -20 || echo "  (none)"
+    fi
     echo ""
     echo "── Docs ──"
     rg -i "$pattern" docs/ _private/docs/ \
         --glob '*.md' -l --color=never 2>/dev/null | head -20 || echo "  (none)"
 
-# Check for tests missing @scenario annotations
+# Check Rust integration tests missing @scenario annotations.
+# For all languages, use check-implemented-scenarios.
 # Usage: just check-annotations [repo]
 [group('tools')]
 [no-cd]
 [script]
 check-annotations repo='core':
     set -uo pipefail
-    case "{{ repo }}" in
-        core) dirs="core/vauchi-core/tests core/vauchi-platform/tests" ;;
-        e2e)  dirs="e2e/tests" ;;
-        relay) dirs="relay/tests" ;;
-        cli-display)  dirs="cli-display/tests" ;;
-        tui-display)  dirs="tui-display/tests" ;;
-        all)  dirs="core/vauchi-core/tests core/vauchi-platform/tests e2e/tests relay/tests cli-display/tests tui-display/tests" ;;
-        *)    echo "Unknown repo: {{ repo }}"; exit 1 ;;
-    esac
+    source scripts/scripts/resolve-repo.sh
+    if [[ "{{ repo }}" == all ]]; then
+        repos=$(python3 scripts/scripts/lib/repo-registry.py query ecosystem=rust) || exit 1
+    elif [[ "$(repo_toolchain "{{ repo }}")" == rust ]]; then
+        repos="{{ repo }}"
+    else
+        echo "Rust annotations only: use check-implemented-scenarios for native-language repos" >&2
+        exit 1
+    fi
+    dirs=""
+    for repo in $repos; do
+        root=$(repo_dir "$repo")
+        [[ -d "$root" ]] || continue
+        dirs+=" $(find "$root" -type d \( -name target -o -name .git \) -prune -o -type d -name tests -print)"
+    done
     total=0
     annotated=0
     missing=()

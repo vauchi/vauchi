@@ -8,11 +8,12 @@
 set shell := ["bash", "-cu"]
 set script-interpreter := ["bash", "-eu"]
 
-# Metrics repo groups (non-overlapping — each repo in exactly one group)
+# Refresh groups name existing metric jobs. Status covers the complete
+# public registry; a repo without those jobs is shown with '-' columns.
 metrics_coverage_repos := "core cli-display tui-display relay ohttp-relay"
 metrics_binary_drift_repos := "gtk-display"
 metrics_drift_only_repos := "qt-display macos windows-app web-demo"
-metrics_all_repos := "core cli-display tui-display relay ohttp-relay gtk-display qt-display macos windows-app web-demo"
+metrics_all_repos := shell('python3 "$1" public 2>/dev/null || true', justfile_directory() / 'scripts/scripts/lib/repo-registry.py')
 
 # ── Helpers ─────────────────────────────────────────────────────────
 
@@ -1311,6 +1312,10 @@ metrics-status:
     #!/usr/bin/env bash
     set -euo pipefail
     just gitlab _check-auth
+    if [[ -z "{{ metrics_all_repos }}" ]]; then
+        echo "ERROR: repository registry unavailable; metrics scope is unknown" >&2
+        exit 1
+    fi
     printf "%-12s %-12s %-12s %-12s %-12s\n" "REPO" "COVERAGE" "BINARY-SIZE" "DESIGN-DRIFT" "PIPELINE"
     printf "%-12s %-12s %-12s %-12s %-12s\n" "----------" "----------" "----------" "----------" "----------"
     for repo in {{ metrics_all_repos }}; do
