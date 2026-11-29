@@ -51,6 +51,9 @@ the Claude-specific wording.
   `docs/` is the public mdBook site.
 - Preserve user changes in dirty worktrees and avoid destructive git or file
   operations.
+- ADR constraints: see `.claude/rules/adr-constraints.md`.
+- Self-healing stale references and records: see `.claude/rules/self-healing.md`.
+- Logging privacy and platform conventions: see `.claude/rules/logging-rules.md`.
 
 ## Context and output discipline
 
