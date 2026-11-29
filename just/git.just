@@ -77,8 +77,9 @@ main mode='':
     fi
 
     # Count repos for progress
-    repo_total=1
-    for dir in */ utils/*/; do [[ -d "${dir}.git" ]] && repo_total=$((repo_total + 1)); done
+    repo_total=0
+    _count_main_repo() { repo_total=$((repo_total + 1)); }
+    for_each_repo _count_main_repo
     repo_n=0
     fail_file=$(mktemp)
     trap 'rm -f "$fail_file"' EXIT
@@ -102,7 +103,7 @@ main mode='':
                 local timestamp
                 timestamp=$(date +%Y%m%d-%H%M%S)
                 git add -A
-                git commit -m "wip: checkpoint $timestamp" --quiet --no-verify
+                git commit -m "wip: checkpoint $timestamp" --quiet
                 save_info="wip saved → "
             elif [[ "$save_mode" == "discard" ]]; then
                 git checkout -- . 2>/dev/null || true
@@ -156,16 +157,11 @@ main mode='':
             echo $(( $(cat "$fail_file") + 1 )) > "$fail_file"
         fi
     }
-    # Root repo
-    repo_n=$((repo_n + 1))
-    switch_to_main "vauchi (root)" "." "$repo_n"
-    # Sub-repos
-    for dir in */ utils/*/; do
-        if [[ -d "${dir}.git" ]]; then
-            repo_n=$((repo_n + 1))
-            (switch_to_main "${dir%/}" "$dir" "$repo_n")
-        fi
-    done
+    _switch_main_repo() {
+        repo_n=$((repo_n + 1))
+        (switch_to_main "$1" "$2" "$repo_n")
+    }
+    for_each_repo _switch_main_repo
 
     fail_count=$(cat "$fail_file")
     rm -f "$fail_file"
@@ -194,6 +190,7 @@ main mode='':
     if [[ "$cleaned" -gt 0 ]]; then
         echo "Cleaned up $cleaned merged branch(es)"
     fi
+    [[ "$fail_count" -eq 0 ]]
 
 # Show git status for all repos
 [no-cd]

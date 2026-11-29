@@ -111,32 +111,43 @@ check *args:
         just cmake-check {{args}}
         exit $?
     fi
+    phases=()
+    for phase in fmt-check lint test; do
+        operation="$phase"
+        [[ "$phase" == fmt-check ]] && operation=fmt
+        if [[ -z "${_QR_REPO:-}" || "$_QR_REPO" == all ]] || repo_supports_op "$_QR_REPO" "$operation"; then
+            phases+=("$phase")
+        fi
+    done
+    if [[ ${#phases[@]} -eq 0 ]]; then
+        echo "ERROR: repo '${_QR_REPO:-}' has no configured format, lint or test checks" >&2
+        exit 1
+    fi
     if quiet_enabled; then
         _QR_TOTAL_START=$SECONDS
         export _QR_SHARED_DIR
         _QR_SHARED_DIR=$(mktemp -d)
         trap 'rm -rf "$_QR_SHARED_DIR"' EXIT
-        # Run all three phases in parallel. Each writes to a separate
+        # Run supported phases in parallel. Each writes to a separate
         # results file in _QR_SHARED_DIR, so no file conflicts.
         # Within a single repo, clippy and test share target/ and Cargo
         # serializes them via its lock — the speedup comes from fmt-check
         # overlapping with compilation and from cross-repo parallelism.
-        just fmt-check ${_QR_REPO:-} --quiet &
-        fmt_pid=$!
-        just lint ${_QR_REPO:-} --quiet &
-        lint_pid=$!
-        just test ${_QR_REPO:-} --quiet &
-        test_pid=$!
+        children=()
+        for phase in "${phases[@]}"; do
+            just "$phase" ${_QR_REPO:-} --quiet &
+            children+=("$!")
+        done
         failed=0
-        for child in "$fmt_pid" "$lint_pid" "$test_pid"; do
+        for child in "${children[@]}"; do
             wait "$child" || failed=1
         done
         qr_print_shared_summary "check" || failed=1
         [[ "$failed" = 0 ]] || exit 1
     else
-        just fmt-check ${_QR_REPO:-}
-        just lint ${_QR_REPO:-}
-        just test ${_QR_REPO:-}
+        for phase in "${phases[@]}"; do
+            just "$phase" ${_QR_REPO:-}
+        done
     fi
     # Layer 1 reachability gate — core-scoped, so only runs when
     # the caller targeted core (or all repos). Keeps `just check
@@ -149,7 +160,10 @@ check *args:
     fi
     source scripts/scripts/resolve-repo.sh
     source scripts/scripts/stamp.sh
-    repos=$(resolve_repo "${_QR_REPO:-}" "test")
+    repos=""
+    if [[ -z "${_QR_REPO:-}" || "$_QR_REPO" == all ]] || repo_supports_op "$_QR_REPO" test; then
+        repos=$(resolve_repo "${_QR_REPO:-}" "test")
+    fi
     # CI's quality:zero-assertions, over the directories that job scans, so
     # a test whose assertions sit only in a helper fails before the push
     # (private#1177).
@@ -184,6 +198,8 @@ build *args:
                 rust)    (cd "$dir" && cargo build --workspace 2>&1) ;;
                 npm)     (cd "$dir" && npm ci --silent && npm run build 2>&1) ;;
                 gradle)  (cd "$dir" && ./gradlew assembleDebug 2>&1) ;;
+                swift)   (cd "$dir" && swift build --scratch-path .build/just 2>&1) ;;
+                dotnet)  bash scripts/scripts/dotnet-build.sh "$dir" ;;
                 xcode)
                     local xc_dest='platform=iOS Simulator,name={{ ios_simulator }}'
                     [[ "$r" == "macos" ]] && xc_dest='platform=macOS'
@@ -242,6 +258,8 @@ test *args:
                     ;;
                 npm)     (cd "$dir" && npx playwright test --project=chromium --grep-invert "@visual|@a11y" 2>&1) ;;
                 gradle)  (cd "$dir" && ./gradlew test 2>&1) ;;
+                swift)   (cd "$dir" && swift test --scratch-path .build/just 2>&1) ;;
+                dotnet)  bash scripts/scripts/dotnet-check.sh "$dir" --require-compatible ;;
                 xcode)
                     local xc_dest='platform=iOS Simulator,name={{ ios_simulator }}'
                     [[ "$r" == "macos" ]] && xc_dest='platform=macOS'
@@ -412,6 +430,7 @@ fmt *args:
                 rust)    (cd "$dir" && cargo fmt --all 2>&1) ;;
                 npm)     (cd "$dir" && npx prettier --write src/ 2>&1) ;;
                 xcode)   (cd "$dir" && swiftformat . 2>&1) ;;
+                swift)   (cd "$dir" && swiftformat . 2>&1) ;;
                 *)       echo "  (no fmt step for $tc)"; return 0 ;;
             esac
         }
@@ -437,6 +456,7 @@ fmt-check *args:
                 rust)    (cd "$dir" && cargo fmt --all -- --check 2>&1) ;;
                 npm)     (cd "$dir" && npx prettier --check src/ 2>&1) ;;
                 xcode)   (cd "$dir" && swiftformat --lint . 2>&1) ;;
+                swift)   (cd "$dir" && swiftformat --lint . 2>&1) ;;
                 *)       echo "No format-check runner for $tc" >&2; return 1 ;;
             esac
         }
@@ -510,6 +530,9 @@ lint *args:
                         # MainViewModel.kt, MainActivity.kt, theme/Theme.kt.
                         scripts/scripts/check-no-domain-imports-in-views.sh "$(pwd)" --strict 2>&1 || return 1
                     fi
+                    ;;
+                swift)
+                    (cd "$dir" && swiftlint lint --strict --quiet 2>&1) || return 1
                     ;;
                 xcode)
                     # `|| return 1` on every checker — see the rust arm above.
@@ -939,7 +962,7 @@ _release-tag repo version suffix label description:
         TAG="v${BASE}-{{ suffix }}.${N}"
     fi
     echo "Creating {{ suffix }} tag for $REPO: $TAG"
-    echo -e "  This will trigger a {{ description }}"
+    printf '  This will trigger a %s\n' "{{ description }}"
     echo ""
     BRANCH=$(git -C "$REPO" rev-parse --abbrev-ref HEAD)
     if [[ "$BRANCH" != "main" ]]; then
@@ -1802,10 +1825,7 @@ help:
 
       Repo argument: omit = auto-detect from pwd (or all from workspace root)
       Examples: just test core, just lint cli-display, just check ios
-      Valid repos: core cli-display relay tui-display e2e android ios docs
-                   locales themes features website scripts
-                   macos windows-app gtk-display qt-display web-demo
-                   linux-hw apple-hw android-hw windows-hw contract
+      Supported operations follow each repository's package configuration.
 
     GitLab:
       just gitlab mr-list [repo]            List open MRs
@@ -1917,6 +1937,9 @@ help:
 
     Full list:  just --list --list-submodules
     HELP
+    echo ""
+    echo "Registered repositories:"
+    python3 scripts/scripts/lib/repo-registry.py all
 
 # ═══════════════════════════════════════════════════════════════════
 # HOUSEKEEPING
@@ -2139,7 +2162,7 @@ housekeeping:
 
     # 6. Merged remote branches
     section "Merged remote branches"
-    merged=$(just git cleanup 2>&1 | grep -E '^\s+origin/' || true)
+    merged=$(just git cleanup 2>&1 | grep -E '^[[:space:]]+origin/' || true)
     if [[ -n "$merged" ]]; then
         count=$(echo "$merged" | wc -l | tr -d ' ')
         echo "  $count merged remote ref(s):"
@@ -2258,7 +2281,7 @@ housekeeping:
             # Fallback: directory creation date from name prefix
             date_prefix=$(echo "$dirname" | sed -n 's/^\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\).*/\1/p')
             [[ -z "$date_prefix" ]] && continue
-            last_modified=$(date -j -f "%Y-%m-%d" "$date_prefix" +%s 2>/dev/null || date -d "$date_prefix" +%s 2>/dev/null || continue)
+            last_modified=$(date -j -f "%Y-%m-%d" "$date_prefix" +%s 2>/dev/null || date -d "$date_prefix" +%s 2>/dev/null || continue) # portable-shell-ok: BSD parsing, then GNU/BusyBox fallback
         fi
         age_days=$(( (now_epoch - last_modified) / 86400 ))
         threshold=30
@@ -2481,7 +2504,7 @@ check-refs:
         file=$(echo "$line" | cut -d: -f1)
         content=$(echo "$line" | cut -d: -f2-)
         # Extract the branch value
-        branch_val=$(echo "$content" | sed -n 's/.*branch\s*=\s*"\([^"]*\)".*/\1/p')
+        branch_val=$(echo "$content" | sed -n 's/.*branch[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p')
         if [[ "$branch_val" != "main" ]]; then
             echo "  FAIL: $file"
             echo "        $content"
@@ -2827,7 +2850,7 @@ check-lifecycle:
         while IFS= read -r line; do
             line_num=$((line_num + 1))
             # Find Scenario/Scenario Outline lines
-            if echo "$line" | grep -qE '^\s*(Scenario|Scenario Outline):'; then
+            if echo "$line" | grep -qE '^[[:space:]]*(Scenario|Scenario Outline):'; then
                 total=$((total + 1))
                 # Look back up to 5 lines for lifecycle tags
                 start=$((line_num - 5))
@@ -2927,14 +2950,17 @@ check-just-docs action='check':
 [script]
 consumers pattern:
     set -uo pipefail
+    source scripts/scripts/resolve-repo.sh
     echo "Searching for '{{ pattern }}' across in-tree consumers..."
     echo ""
     CONSUMER_DIRS=(
         core/vauchi-app core/vauchi-cabi core/vauchi-platform
-        cli-display tui-display e2e relay
-        gtk-display qt-display windows-app macos ios android
-        web-demo utils/drift-detector
     )
+    for entry in "${REPO_REGISTRY[@]}"; do
+        IFS=: read -r name directory ecosystem <<< "$entry"
+        case "$directory" in .|core|_private) continue ;; esac
+        CONSUMER_DIRS+=("$directory")
+    done
     for dir in "${CONSUMER_DIRS[@]}"; do
         [[ ! -d "$dir" ]] && continue
         label="$dir"

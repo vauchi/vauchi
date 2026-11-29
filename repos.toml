@@ -294,11 +294,11 @@ description = "Hardware shell for Linux (BlueZ, PC/SC, PipeWire, mDNS)"
 [[repo]]
 name = "apple-hw"
 path = "apple-hw"
-ecosystem = "none"
+ecosystem = "swift"
 public = true
 mobile = false
-ops = []
-scenario_root = false
+ops = ["build", "test", "fmt", "lint"]
+scenario_root = true
 profile = true
 description = "Hardware shell for iOS and macOS (CoreBluetooth, Core NFC, AVFoundation)"
 
@@ -308,30 +308,41 @@ path = "apple-display"
 ecosystem = "swift"
 public = true
 mobile = false
-ops = []
-scenario_root = false
+ops = ["build", "test", "fmt", "lint"]
+scenario_root = true
 profile = true
 description = "Shared SwiftUI rendering library with iOS and macOS adapters"
 
 [[repo]]
 name = "android-hw"
 path = "android-hw"
-ecosystem = "none"
+ecosystem = "gradle"
 public = true
 mobile = false
-ops = []
-scenario_root = false
+ops = ["build", "test", "lint"]
+scenario_root = true
 profile = true
 description = "Hardware shell for Android (Bluetooth LE, NFC/HCE, CameraX)"
 
 [[repo]]
-name = "windows-hw"
-path = "windows-hw"
-ecosystem = "none"
+name = "android-display"
+path = "android-display"
+ecosystem = "gradle"
 public = true
 mobile = false
-ops = []
-scenario_root = false
+ops = ["build", "test", "lint"]
+scenario_root = true
+profile = true
+description = "Independent Android display library; initial import under review"
+
+[[repo]]
+name = "windows-hw"
+path = "windows-hw"
+ecosystem = "dotnet"
+public = true
+mobile = false
+ops = ["build", "test"]
+scenario_root = true
 profile = true
 description = "Hardware shell for Windows (WinRT Bluetooth LE, WinSCard, MediaCapture)"
 
@@ -341,8 +352,8 @@ path = "windows-display"
 ecosystem = "dotnet"
 public = true
 mobile = false
-ops = []
-scenario_root = false
+ops = ["build", "test"]
+scenario_root = true
 profile = true
 description = "WinUI 3 display shell library that renders the contract (ADR-078)"
 
