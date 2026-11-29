@@ -21,9 +21,10 @@ Claude-specific wording.
   based on the task). The skill set is the canonical one under `.claude/skills/`;
   Claude slash-command examples such as `/problem-workflow` map to
   `/skill:problem-workflow`.
-- **Co-author trailer**: Kimi commits must end with
-  `Co-Authored-By: Kimi Code <noreply@kimi.com>` — the VGT06 gate requires the
-  trailer to identify the active provider (Kimi Code/Kimi), not Claude.
+- **Tooling provenance**: Kimi commits end with
+  `Tools used: "Kimi (Moonshot AI)"`. The VGT06 gate refuses an AI
+  `Co-Authored-By:` trailer; list every contributing tool, quoted and
+  comma-separated (`.claude/rules/multi-repo-awareness.md`).
 - Treat Claude `Agent` guidance as guidance for Kimi subagents. Do not spawn a
   subagent for one or two searches, a single file read, or a mechanical one-line
   change. Parallelize independent local tool calls first, and reach for
@@ -41,7 +42,10 @@ Claude-specific wording.
   `.claude/.workcontext` as described in `CLAUDE.md`.
 - Follow strict TDD for code changes: failing test first, minimal
   implementation, then refactor. See `/skill:tdd-workflow`.
-- Never work directly on `main`. Use `just worktree create <slug> [repo]`.
+- Never work directly on `main`. Claim the issue (`just gitlab claim <N>`)
+  and work on `issue/<N>` in your workspace slot (`just git branch issue/<N>
+  [repos]`); parallel sessions use separate slots (`just slot status`),
+  never git worktrees.
 - Never force-push, bypass hooks, use `--no-verify`, skip required checks, or
   weaken tests to make a check pass.
 - All repositories have protected `main`; changes merge through merge requests.
