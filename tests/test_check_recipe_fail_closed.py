@@ -57,6 +57,13 @@ class CheckRecipeFailureTests(unittest.TestCase):
                 result = self.run_recipe("check", ["cli-display", "--quiet"], phase)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    # @internal — explicit all must retain the same Core gates as no target.
+    def test_explicit_all_cannot_skip_a_failing_core_reachability_gate(self):
+        for quiet in ([], ["--quiet"]):
+            with self.subTest(quiet=quiet):
+                result = self.run_recipe("check", ["all", *quiet], "reachability")
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
