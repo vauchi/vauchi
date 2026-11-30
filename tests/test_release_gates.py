@@ -3492,16 +3492,15 @@ android store submission: passed
         self.assertIn("just release-gates", recipe)
         self.assertLess(recipe.index("just release-gates"), recipe.index("read -p"))
 
-    def test_workspace_ratchet_runs_composition_checker_with_python3(self) -> None:
+    def test_merge_requests_run_the_blocking_workspace_ratchets(self) -> None:
         ci_config = (JUSTFILE.parent / ".gitlab-ci.yml").read_text(encoding="utf-8")
         job = ci_config.split("gates:workspace-ratchets:", 1)[1]
         job = job.split("gates:core-consumer-drift:", 1)[0]
 
-        self.assertIn(
-            "- python3 scripts/scripts/check-composition-architecture.py --root . "
-            "--baseline scripts/composition-architecture-baseline.json",
-            job,
-        )
+        job = job.split("\n#", 1)[0]
+        self.assertIn('    - if: $CI_PIPELINE_SOURCE == "merge_request_event"', job.splitlines())
+        self.assertNotIn("allow_failure: true", job)
+        self.assertIn("    - bash scripts/scripts/run-workspace-ratchets.sh", job.splitlines())
 
     def test_release_gate_runner_installs_deploy_check_dependencies(self) -> None:
         ci_config = (JUSTFILE.parent / ".gitlab-ci.yml").read_text(encoding="utf-8")
