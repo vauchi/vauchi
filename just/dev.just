@@ -121,7 +121,8 @@ core-freshness:
     echo "── Local Bindings ──"
     IOS_LOCAL="$ROOT/ios/Vauchi/Generated"
     source "$ROOT/scripts/scripts/resolve-repo.sh"
-    ANDROID_LOCAL="$(repo_dir android-app)/app/src/local-bindings"
+    ANDROID_APP_DIR=$(repo_dir android-app) || exit 1
+    ANDROID_LOCAL="$ANDROID_APP_DIR/app/src/local-bindings"
     if [ -d "$IOS_LOCAL" ] && [ "$(ls -A "$IOS_LOCAL" 2>/dev/null)" ]; then
         _dev_status "iOS:" "$GREEN" "wired"
     else

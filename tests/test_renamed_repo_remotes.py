@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Known repository renames preserve all remote routes and report read failures."""
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -54,6 +55,50 @@ class RenamedRepoRemotes(unittest.TestCase):
                 self.assertEqual((new / "kept").read_text(), "local work\n")
                 again = migrate(self.root)
                 self.assertEqual((again.returncode, again.stdout), (0, ""))
+
+    def test_foreign_host_with_an_official_hostname_in_its_path_is_preserved(self):
+        old = self.root / 'android'
+        foreign = 'https://mirror.invalid/@gitlab.com/vauchi/android.git'
+        checkout(old, foreign)
+        result = migrate(self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.root / 'android-app', 'remote', 'get-url', 'origin'), foreign)
+
+    def test_inherited_legacy_remote_refuses_before_moving_or_changing_configuration(self):
+        for duplicate in (False, True):
+            with self.subTest(duplicate_local_value=duplicate):
+                workspace = self.root / str(duplicate)
+                old = workspace / 'android'
+                checkout(old, 'git@gitlab.com:vauchi/android.git')
+                if not duplicate:
+                    git(old, 'config', '--unset-all', 'remote.origin.url')
+                config = workspace / 'global.gitconfig'
+                content = '[remote "origin"]\n    url = git@gitlab.com:vauchi/android.git\n'
+                config.write_text(content)
+                result = subprocess.run(['bash', '-c', 'source "$1"; migrate_renamed_repo_dirs "$2"',
+                                         '_', str(LIB), str(workspace)], capture_output=True, text=True,
+                                        env={**os.environ, 'GIT_CONFIG_GLOBAL': str(config)})
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('inherited', result.stderr)
+                self.assertTrue(old.is_dir())
+                self.assertFalse((workspace / 'android-app').exists())
+                self.assertEqual(config.read_text(), content)
+                local = subprocess.run(['git', '-C', str(old), 'config', '--local',
+                                        '--get-all', 'remote.origin.url'], capture_output=True, text=True)
+                self.assertEqual(local.returncode, 0 if duplicate else 1)
+                self.assertEqual(local.stdout.strip(), 'git@gitlab.com:vauchi/android.git' if duplicate else '')
+
+    def test_unsupported_fixed_value_option_refuses_before_moving_checkout(self):
+        old = self.root / 'android'
+        checkout(old, 'git@gitlab.com:vauchi/android.git')
+        script = ('source "$1"; git() { '
+                  'case "$*" in *"config --fixed-value"*) return 129;; esac; '
+                  'command git "$@"; }; migrate_renamed_repo_dirs "$2"')
+        result = subprocess.run(['bash', '-c', script, '_', str(LIB), str(self.root)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertTrue(old.is_dir())
+        self.assertFalse((self.root / 'android-app').exists())
 
     def test_config_read_failure_preserves_the_original_checkout(self):
         old = self.root / "android"

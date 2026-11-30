@@ -38,7 +38,7 @@ run platform *args:
         android)
             just build-android release
             source scripts/scripts/resolve-repo.sh
-            ANDROID_DIR=$(repo_dir android-app)
+            ANDROID_DIR=$(repo_dir android-app) || exit 1
             (cd "$ANDROID_DIR" && ./gradlew assembleRelease)
             adb install -r "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
             adb shell am start -n app.vauchi/.MainActivity

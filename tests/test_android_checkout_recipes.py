@@ -114,6 +114,16 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
             for operation in ("lint", "assembleDebug", "test")
         ])
 
+    def test_failed_checkout_lookup_never_runs_gradle_in_the_workspace(self):
+        self.write('bin/bash', '#!/bin/sh\nexec /bin/bash "$@"\n', executable=True)
+        self.write('scripts/scripts/resolve-repo.sh', 'repo_dir() { return 19; }\n')
+        self.write('gradlew', '#!/bin/sh\nprintf "wrong-root\\n" >> "$TOOL_LOG"\n', executable=True)
+        for recipe in (('android', 'debug'), ('check-android',)):
+            with self.subTest(recipe=recipe):
+                result = self.run_recipe(*recipe)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotIn('wrong-root', self.commands())
+
     def test_android_checks_propagate_gradle_failure(self):
         self.env["TOOL_EXIT"] = "9"
         result = self.run_recipe("check-android")

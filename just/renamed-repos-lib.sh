@@ -20,7 +20,7 @@ RENAMED_REPO_DIRS=(
 )
 
 _renamed_repo_url() {
-    local old="$1" new="$2" url="$3" base suffix
+    local old="$1" new="$2" url="$3" base suffix authority
     case "$url" in
         */"$old.git") base=${url%/"$old.git"}; suffix=.git ;;
         */"$old") base=${url%/"$old"}; suffix="" ;;
@@ -30,16 +30,33 @@ _renamed_repo_url() {
         git@gitlab.com:vauchi|git@github.com:vauchi|\
         https://gitlab.com/vauchi|https://github.com/vauchi|\
         http://gitlab.com/vauchi|http://github.com/vauchi|\
-        ssh://git@gitlab.com/vauchi|ssh://git@github.com/vauchi|\
-        https://*@gitlab.com/vauchi|https://*@github.com/vauchi)
+        ssh://git@gitlab.com/vauchi|ssh://git@github.com/vauchi)
             printf '%s/%s%s\n' "$base" "$new" "$suffix" ;;
+        https://*@gitlab.com/vauchi|https://*@github.com/vauchi)
+            authority=${base#https://}
+            authority=${authority%/vauchi}
+            if [[ "$authority" != */* ]]; then
+                printf '%s/%s%s\n' "$base" "$new" "$suffix"
+            else
+                printf '%s\n' "$url"
+            fi
+            ;;
         *) printf '%s\n' "$url" ;;
     esac
 }
 
 _repair_renamed_repo_remotes() {
     local directory="$1" old="$2" new="$3" mode="$4"
-    local remotes remote kind values value replacement key read_result label
+    local remotes remote kind values local_values value replacement key read_result label
+    if git -C "$directory" config --fixed-value --get remote.__rename_probe__.url __none__ >/dev/null 2>&1; then
+        :
+    else
+        read_result=$?
+        if [[ "$read_result" != 1 ]]; then
+            echo "  ERROR: Git configuration preflight failed in $directory; Git 2.30+ with --fixed-value is required; work is preserved" >&2
+            return 1
+        fi
+    fi
     if ! remotes=$(git -C "$directory" remote); then
         echo "  ERROR: could not read remotes in $directory; repair Git configuration before retrying" >&2
         return 1
@@ -56,9 +73,24 @@ _repair_renamed_repo_remotes() {
                 echo "  ERROR: could not read $remote URLs in $directory; work is preserved" >&2
                 return 1
             fi
+            if local_values=$(git -C "$directory" config --local --get-all "$key"); then
+                :
+            else
+                read_result=$?
+                if [[ "$read_result" != 1 ]]; then
+                    echo "  ERROR: could not read local $remote URLs in $directory; work is preserved" >&2
+                    return 1
+                fi
+                local_values=""
+            fi
             while IFS= read -r value; do
                 replacement=$(_renamed_repo_url "$old" "$new" "$value")
-                [[ "$replacement" != "$value" && "$mode" == apply ]] || continue
+                [[ "$replacement" != "$value" ]] || continue
+                if [[ "$local_values" != "$values" ]]; then
+                    echo "  ERROR: inherited $remote URL in $directory requires an owner configuration update before migration; work is preserved" >&2
+                    return 1
+                fi
+                [[ "$mode" == apply ]] || continue
                 label=""
                 [[ "$kind" != pushurl ]] || label=" push"
                 if ! git -C "$directory" config --fixed-value --replace-all "$key" "$replacement" "$value"; then
