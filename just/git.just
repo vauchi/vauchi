@@ -644,13 +644,21 @@ log-branch repo='':
         done
     fi
 
-# Fetch all repos and pull where on main (combines fetch + pull)
+# Fetch all repos and pull where on main (combines fetch + pull). A feature
+# branch also reports its upstream; `just git sync replay` replays branches
+# GitLab rewrote on the server onto their upstream (private#1454).
 [no-cd]
 [script]
-sync:
+sync mode='':
     source scripts/scripts/output-helpers.sh
     set -euo pipefail
     timer_start
+    _replay_flag=()
+    case "{{mode}}" in
+        '') ;;
+        replay) _replay_flag=(--replay) ;;
+        *) echo "usage: just git sync [replay]" >&2; exit 2 ;;
+    esac
     source just/renamed-repos-lib.sh
     migrate_renamed_repo_dirs .
 
@@ -755,7 +763,10 @@ sync:
             local ahead behind
             ahead=$(git -C "$dir" rev-list --count origin/main..HEAD 2>/dev/null || echo "?")
             behind=$(git -C "$dir" rev-list --count HEAD..origin/main 2>/dev/null || echo "?")
-            progress_info "$n" "$repo_total" "$label" "fetched (on $branch, ↑$ahead ↓$behind vs main)"
+            local upstream
+            upstream=$(bash scripts/scripts/upstream-status.sh "$dir" ${_replay_flag[@]+"${_replay_flag[@]}"} 2>/dev/null) \
+                || upstream="upstream status unavailable"
+            progress_info "$n" "$repo_total" "$label" "fetched (on $branch, ↑$ahead ↓$behind vs main; $upstream)"
             ok_count=$((ok_count + 1))
         fi
     }
