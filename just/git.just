@@ -651,6 +651,8 @@ sync:
     source scripts/scripts/output-helpers.sh
     set -euo pipefail
     timer_start
+    source just/renamed-repos-lib.sh
+    migrate_renamed_repo_dirs .
 
     # The path-override fence and its regenerated Cargo.lock are local-only
     # and unstashable in practice: `pull --rebase --autostash` stashes them,

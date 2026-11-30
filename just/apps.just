@@ -37,8 +37,10 @@ run platform *args:
             ;;
         android)
             just build-android release
-            (cd android-app && ./gradlew assembleRelease)
-            adb install -r android-app/app/build/outputs/apk/release/app-release.apk
+            source scripts/scripts/resolve-repo.sh
+            ANDROID_DIR=$(repo_dir android-app)
+            (cd "$ANDROID_DIR" && ./gradlew assembleRelease)
+            adb install -r "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
             adb shell am start -n app.vauchi/.MainActivity
             ;;
         ios)

@@ -11,17 +11,24 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-APK_DEBUG = "android-app/app/build/outputs/apk/debug/app-debug.apk"
-APK_RELEASE = "android-app/app/build/outputs/apk/release/app-release.apk"
 
 
 class AndroidCheckoutRecipeTests(unittest.TestCase):
+    CHECKOUT = "android-app"
+
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
         self.addCleanup(self.scratch.cleanup)
         self.workspace = Path(self.scratch.name)
         shutil.copy2(ROOT / "justfile", self.workspace)
         shutil.copytree(ROOT / "just", self.workspace / "just")
+        self.checkout = self.CHECKOUT
+        self.apk_debug = f"{self.checkout}/app/build/outputs/apk/debug/app-debug.apk"
+        self.apk_release = f"{self.checkout}/app/build/outputs/apk/release/app-release.apk"
+        self.write("CLAUDE.md", "")
+        self.write(f"{self.checkout}/.git", "fixture checkout marker")
+        self.write("scripts/scripts/resolve-repo.sh",
+                   (ROOT / "scripts/scripts/resolve-repo.sh").read_text(), executable=True)
         self.tools = self.workspace / "bin"
         self.tools.mkdir()
         self.log = self.workspace / "commands.log"
@@ -36,7 +43,7 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         }
         for name in ("_QR_SHARED_DIR", "VAUCHI_QUIET", "DT_GRADLE_ARGS"):
             self.env.pop(name, None)
-        self.write("android-app/gradlew", (
+        self.write(f"{self.checkout}/gradlew", (
             '#!/bin/sh\n'
             'printf "gradlew %s %s\\n" "$PWD" "$*" >> "$TOOL_LOG"\n'
             'exit "$TOOL_EXIT"\n'
@@ -58,8 +65,8 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
             'exit 0\n'
         ), executable=True)
         self.write("bin/sleep", '#!/bin/sh\nexit 0\n', executable=True)
-        self.write(APK_DEBUG, "debug fixture")
-        self.write(APK_RELEASE, "release fixture")
+        self.write(self.apk_debug, "debug fixture")
+        self.write(self.apk_release, "release fixture")
 
     def write(self, path, content, executable=False):
         destination = self.workspace / path
@@ -76,21 +83,34 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         )
 
     def commands(self):
-        return self.log.read_text().splitlines() if self.log.exists() else []
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        normalized = []
+        for line in lines:
+            prefix, marker, apk = line.partition("install -r ")
+            normalized.append(prefix + marker + str((self.workspace / apk).resolve()) if marker else line)
+        return normalized
 
     def test_android_recipe_builds_the_renamed_checkout(self):
         result = self.run_recipe("android", "release")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
             "native release",
-            f"gradlew {self.workspace}/android-app assembleRelease",
+            f"gradlew {self.workspace}/{self.checkout} assembleRelease",
+        ])
+
+    def test_android_default_recipe_builds_the_actual_checkout(self):
+        result = self.run_recipe("android")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.commands(), [
+            "native debug",
+            f"gradlew {self.workspace}/{self.checkout} assembleDebug",
         ])
 
     def test_android_checks_run_in_the_renamed_checkout(self):
         result = self.run_recipe("check-android")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
-            f"gradlew {self.workspace}/android-app {operation}"
+            f"gradlew {self.workspace}/{self.checkout} {operation}"
             for operation in ("lint", "assembleDebug", "test")
         ])
 
@@ -99,7 +119,7 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         result = self.run_recipe("check-android")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.commands(), [
-            f"gradlew {self.workspace}/android-app lint",
+            f"gradlew {self.workspace}/{self.checkout} lint",
         ])
 
     def test_run_android_installs_the_apk_from_the_renamed_checkout(self):
@@ -107,8 +127,8 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
             "native release",
-            f"gradlew {self.workspace}/android-app assembleRelease",
-            f"adb install -r {APK_RELEASE}",
+            f"gradlew {self.workspace}/{self.checkout} assembleRelease",
+            f"adb install -r {self.workspace / self.apk_release}",
             "adb shell am start -n app.vauchi/.MainActivity",
         ])
 
@@ -116,20 +136,20 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         self.write("core/target/aarch64-linux-android/release/libvauchi_platform.so", "native fixture")
         kotlin = "uniffi/vauchi_platform/vauchi_platform.kt"
         self.write(f"core/target/bindings/android/kotlin/{kotlin}", "kotlin fixture")
-        stale = self.write(f"android-app/app/src/main/kotlin/{kotlin}", "stale")
+        stale = self.write(f"{self.checkout}/app/src/main/kotlin/{kotlin}", "stale")
         self.write("scripts/scripts/check-binding-abi.sh", (
             '#!/bin/sh\n'
             'printf "abi %s\\n" "$*" >> "$TOOL_LOG"\n'
         ), executable=True)
         result = self.run_recipe("_dt-package-android", "core")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        native = "android-app/app/src/main/jniLibs/arm64-v8a/libvauchi_platform.so"
-        bindings = f"android-app/app/src/local-bindings/kotlin/{kotlin}"
+        native = f"{self.checkout}/app/src/main/jniLibs/arm64-v8a/libvauchi_platform.so"
+        bindings = f"{self.checkout}/app/src/local-bindings/kotlin/{kotlin}"
         self.assertEqual((self.workspace / native).is_file(), True)
         self.assertEqual((self.workspace / native).read_text(), "native fixture")
         self.assertEqual((self.workspace / bindings).read_text(), "kotlin fixture")
         self.assertFalse(stale.exists())
-        self.assertFalse((self.workspace / "android").exists())
+        self.assertFalse((self.workspace / ("android" if self.checkout == "android-app" else "android-app")).exists())
         self.assertEqual(self.commands(), [
             f"abi --platform android --artifact {self.workspace}/{native} "
             f"--bindings {self.workspace}/{bindings}",
@@ -139,14 +159,14 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         result = self.run_recipe("_dt-build-android")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
-            f"gradlew {self.workspace}/android-app assembleDebug -PlocalBindings",
+            f"gradlew {self.workspace}/{self.checkout} assembleDebug -PlocalBindings",
         ])
 
     def test_device_install_uses_the_renamed_checkout(self):
         result = self.run_recipe("_dt-install-android")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
-            f"adb -s fixture-device install -r {APK_DEBUG}",
+            f"adb -s fixture-device install -r {self.workspace / self.apk_debug}",
         ])
 
     def test_release_smoke_uses_renamed_apk_and_retrace_paths(self):
@@ -155,23 +175,25 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         commands = self.commands()
         self.assertEqual(commands[:1], [
-            f"gradlew {self.workspace}/android-app assembleRelease -PlocalBindings",
+            f"gradlew {self.workspace}/{self.checkout} assembleRelease -PlocalBindings",
         ])
-        self.assertIn(f"adb -s fixture-device install -r {APK_RELEASE}", commands)
-        self.assertIn("Retrace with: android-app/app/build/outputs/mapping/release/mapping.txt",
-                      result.stdout)
+        self.assertIn(f"adb -s fixture-device install -r {self.workspace / self.apk_release}", commands)
+        mapping = next(line.removeprefix("Retrace with: ") for line in result.stdout.splitlines()
+                       if line.startswith("Retrace with: "))
+        self.assertEqual((self.workspace / mapping).resolve(),
+                         self.workspace / self.checkout / "app/build/outputs/mapping/release/mapping.txt")
         self.assertEqual(commands[-1], "adb -s fixture-device uninstall app.vauchi")
 
     def test_permission_test_uses_the_renamed_checkout(self):
         result = self.run_recipe("dt-android-permission-test")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.commands(), [
-            f"gradlew {self.workspace}/android-app connectedDebugAndroidTest -PlocalBindings "
+            f"gradlew {self.workspace}/{self.checkout} connectedDebugAndroidTest -PlocalBindings "
             "-Pandroid.testInstrumentationRunnerArguments.class=app.vauchi.ui.PermissionDeniedExchangeTest",
         ])
 
     def test_core_freshness_reports_bindings_from_the_renamed_checkout(self):
-        self.write("android-app/app/src/local-bindings/kotlin/fixture.kt", "bindings")
+        self.write(f"{self.checkout}/app/src/local-bindings/kotlin/fixture.kt", "bindings")
         self.write("scripts/scripts/output-helpers.sh", "GREEN=''\nYELLOW=''\nDIM=''\nNC=''\n")
         self.write("scripts/scripts/core-pins.py", "pass\n")
         self.write("bin/git", (
@@ -188,6 +210,10 @@ class AndroidCheckoutRecipeTests(unittest.TestCase):
         status = next(line.split() for line in result.stdout.splitlines()
                       if line.strip().startswith("Android:"))
         self.assertEqual(status, ["Android:", "wired"])
+
+
+class LegacyAndroidCheckoutRecipeTests(AndroidCheckoutRecipeTests):
+    CHECKOUT = "android"
 
 
 if __name__ == "__main__":

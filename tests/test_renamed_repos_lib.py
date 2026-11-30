@@ -230,7 +230,7 @@ class RenamedRepoDirs(unittest.TestCase):
         checkout(old, "git@gitlab.com:vauchi/android.git")
         (old / "kept").write_text("work\n")
         script = ('source "$1"; git() { '
-                  'case "$*" in *"remote set-url"*) return 73;; esac; '
+                  'case "$*" in *"remote set-url"*|*"config --fixed-value"*) return 73;; esac; '
                   'command git "$@"; }; migrate_renamed_repo_dirs "$2"')
 
         result = subprocess.run(["bash", "-c", script, "_", str(LIB),
@@ -253,7 +253,7 @@ class RenamedRepoDirs(unittest.TestCase):
         git(old, "config", "remote.origin.pushurl", "git@gitlab.com:vauchi/android.git")
         (old / "kept").write_text("work\n")
         script = ('source "$1"; git() { '
-                  'case "$*" in *"config --fixed-value"*) return 73;; esac; '
+                  'case "$*" in *"config --fixed-value"*"remote.origin.pushurl"*) return 73;; esac; '
                   'command git "$@"; }; migrate_renamed_repo_dirs "$2"')
 
         result = subprocess.run(["bash", "-c", script, "_", str(LIB),

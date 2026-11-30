@@ -161,9 +161,33 @@ class GitMainWipTests(unittest.TestCase):
         (old / "README").write_text("uncommitted Android work\n")
         head = git(old, "rev-parse", "HEAD")
 
+        git(old, "remote", "set-url", "origin", "git@gitlab.com:vauchi/android.git")
+        real_git = shutil.which("git")
+        stub_dir = self.ws / "stub-bin"
+        stub_dir.mkdir()
+        stub = stub_dir / "git"
+        stub.write_text("""#!/bin/sh
+if [ "$1" = -C ] && [ "$3" = fetch ]; then
+    location="${2%/}"
+    case "${location##*/}" in
+        android|android-app)
+            url=$("$REAL_GIT" -C "$2" config --get remote.origin.url)
+            printf '%s\\n' "$url" >> "$APP_FETCH_LOG"
+            case "$url" in *vauchi/android.git) exit 73;; esac
+            exit 0;;
+    esac
+fi
+exec "$REAL_GIT" "$@"
+""")
+        stub.chmod(0o755)
+        fetch_log = self.ws / "app-fetch.log"
         result = subprocess.run(["just", "git", "sync"], cwd=self.ws,
-                                env=dict(os.environ, JUST_UNSTABLE="1"),
+                                env={**os.environ, "JUST_UNSTABLE": "1",
+                                     "PATH": str(stub_dir) + os.pathsep + os.environ["PATH"],
+                                     "REAL_GIT": real_git, "APP_FETCH_LOG": str(fetch_log)},
                                 capture_output=True, text=True)
+        self.assertEqual(fetch_log.read_text().splitlines(),
+                         ["git@gitlab.com:vauchi/android-app.git"])
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         new = self.ws / "android-app"

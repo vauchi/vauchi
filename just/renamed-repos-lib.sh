@@ -19,63 +19,94 @@ RENAMED_REPO_DIRS=(
     "tui:tui-display"
 )
 
-# migrate_renamed_repo_dirs <workspace root>
-# Moves each old checkout to its new name and points an origin that named
-# the old project at the new one. Exit 1 when both directories exist (which
-# one holds the work is not this function's call) or the OS refuses the move.
+_renamed_repo_url() {
+    local old="$1" new="$2" url="$3" base suffix
+    case "$url" in
+        */"$old.git") base=${url%/"$old.git"}; suffix=.git ;;
+        */"$old") base=${url%/"$old"}; suffix="" ;;
+        *) printf '%s\n' "$url"; return 0 ;;
+    esac
+    case "$base" in
+        git@gitlab.com:vauchi|git@github.com:vauchi|\
+        https://gitlab.com/vauchi|https://github.com/vauchi|\
+        http://gitlab.com/vauchi|http://github.com/vauchi|\
+        ssh://git@gitlab.com/vauchi|ssh://git@github.com/vauchi|\
+        https://*@gitlab.com/vauchi|https://*@github.com/vauchi)
+            printf '%s/%s%s\n' "$base" "$new" "$suffix" ;;
+        *) printf '%s\n' "$url" ;;
+    esac
+}
+
+_repair_renamed_repo_remotes() {
+    local directory="$1" old="$2" new="$3" mode="$4"
+    local remotes remote kind values value replacement key read_result label
+    if ! remotes=$(git -C "$directory" remote); then
+        echo "  ERROR: could not read remotes in $directory; repair Git configuration before retrying" >&2
+        return 1
+    fi
+    while IFS= read -r remote; do
+        [[ -n "$remote" ]] || continue
+        for kind in url pushurl; do
+            key="remote.$remote.$kind"
+            if values=$(git -C "$directory" config --get-all "$key"); then
+                :
+            else
+                read_result=$?
+                [[ "$read_result" == 1 ]] && continue
+                echo "  ERROR: could not read $remote URLs in $directory; work is preserved" >&2
+                return 1
+            fi
+            while IFS= read -r value; do
+                replacement=$(_renamed_repo_url "$old" "$new" "$value")
+                [[ "$replacement" != "$value" && "$mode" == apply ]] || continue
+                label=""
+                [[ "$kind" != pushurl ]] || label=" push"
+                if ! git -C "$directory" config --fixed-value --replace-all "$key" "$replacement" "$value"; then
+                    echo "  ERROR: could not update $remote$label URL in $new; work is preserved there; retry after repairing Git configuration" >&2
+                    return 1
+                fi
+                echo "  $new: updated $remote$label URL"
+            done <<< "$values"
+        done
+    done <<< "$remotes"
+}
+
+# Read configuration before moving work. A failed write after the move is
+# recoverable on the next run, including a manually moved checkout (#1234).
 migrate_renamed_repo_dirs() {
-    local root="$1" pair old new url push_urls push_url moved changed write_failed refused=0
+    local root="$1" pair old new directory moved refused=0
     for pair in "${RENAMED_REPO_DIRS[@]}"; do
         old="${pair%%:*}"
         new="${pair##*:}"
+        directory="$root/$new"
         moved=0
-        changed=0
-        write_failed=0
         if [[ -e "$root/$old/.git" ]]; then
             if [[ -e "$root/$new" ]]; then
                 echo "  ERROR: both $old and $new exist in $root; move the work you need into $new, then remove $old" >&2
                 refused=1
                 continue
             fi
+            directory="$root/$old"
+            moved=1
+        fi
+        [[ -e "$directory/.git" ]] || continue
+        if ! _repair_renamed_repo_remotes "$directory" "$old" "$new" check; then
+            refused=1
+            continue
+        fi
+        if [[ "$moved" == 1 ]]; then
             if ! mv "$root/$old" "$root/$new"; then
                 echo "  ERROR: could not move $old to $new in $root; close what holds $old open, then run session-init again" >&2
                 refused=1
                 continue
             fi
-            moved=1
         fi
-        [[ -e "$root/$new/.git" ]] || continue
-        url=$(git -C "$root/$new" config --get remote.origin.url || true)
-        case "$url" in
-            *"vauchi/$old.git" | *"vauchi/$old")
-                if ! git -C "$root/$new" remote set-url origin "${url/vauchi\/$old/vauchi\/$new}"; then
-                    echo "  ERROR: could not update origin in $new; work is preserved there; run session-init again after repairing Git configuration" >&2
-                    refused=1
-                    continue
-                fi
-                changed=1
-                ;;
-        esac
-        push_urls=$(git -C "$root/$new" config --get-all remote.origin.pushurl || true)
-        while IFS= read -r push_url; do
-            case "$push_url" in
-                *"vauchi/$old.git" | *"vauchi/$old")
-                    if ! git -C "$root/$new" config --fixed-value --replace-all remote.origin.pushurl \
-                        "${push_url/vauchi\/$old/vauchi\/$new}" "$push_url"; then
-                        echo "  ERROR: could not update origin push URL in $new; work is preserved there" >&2
-                        refused=1
-                        write_failed=1
-                        continue
-                    fi
-                    changed=1
-                    ;;
-            esac
-        done <<< "$push_urls"
-        [[ "$write_failed" == 0 ]] || continue
+        if ! _repair_renamed_repo_remotes "$root/$new" "$old" "$new" apply; then
+            refused=1
+            continue
+        fi
         if [[ "$moved" == 1 ]]; then
             echo "  $old -> $new (renamed repository; build directories with absolute paths need a reconfigure)"
-        elif [[ "$changed" == 1 ]]; then
-            echo "  $new (updated renamed origin)"
         fi
     done
     return "$refused"

@@ -12,7 +12,7 @@ repos = [
   { name = "relay", path = "relay/" },
   { name = "cli-display", path = "cli-display/" },
   { name = "tui-display", path = "tui-display/" },
-  { name = "android", path = "android/" },
+  { name = "android-app", path = "android-app/" },
   { name = "ios", path = "ios/" },
   { name = "e2e", path = "e2e/" },
   { name = "features", path = "features/" },
@@ -231,6 +231,7 @@ ignore = [
 # Platform tags
 "ios" = "mobile"
 "android" = "mobile"
+"android-app" = "mobile"
 
 # Performance cluster
 "startup" = "performance"

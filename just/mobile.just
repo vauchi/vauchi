@@ -26,7 +26,7 @@ build-android mode="debug":
 # Build Android APK
 [group('mobile')]
 android mode="debug": (build-android mode)
-    cd android-app && ./gradlew assemble{{ capitalize(mode) }}
+    source scripts/scripts/resolve-repo.sh && cd "$(repo_dir android-app)" && ./gradlew assemble{{ capitalize(mode) }}
 
 # Build iOS framework (macOS only)
 # NOTE: Requires ios/build-ios.sh — see platform-bindings skill
@@ -186,7 +186,8 @@ check-ios:
 [script]
 check-android:
     set -e
-    cd android-app
+    source scripts/scripts/resolve-repo.sh
+    cd "$(repo_dir android-app)"
     echo "── Android: Lint ──"
     ./gradlew lint
     echo ""

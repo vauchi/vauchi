@@ -416,7 +416,8 @@ _dt-package-android core_dir:
 
     ANDROID_SO="$CORE_DIR/target/aarch64-linux-android/release/libvauchi_platform.so"
     KOTLIN_DIR="$CORE_DIR/target/bindings/android/kotlin"
-    ANDROID_DIR="$WORKSPACE_ROOT/android-app"
+    source "$WORKSPACE_ROOT/scripts/scripts/resolve-repo.sh"
+    ANDROID_DIR=$(repo_dir android-app)
 
     if [[ ! -f "$ANDROID_SO" ]]; then
         printf "%b\n" "${RED}ERROR: Android .so not found: $ANDROID_SO${NC}"
@@ -427,13 +428,13 @@ _dt-package-android core_dir:
     printf "%b\n" "${YELLOW}Packaging Android bindings...${NC}"
 
     # Copy .so to jniLibs
-    echo "  Copying .so to android-app/app/src/main/jniLibs/arm64-v8a/..."
+    echo "  Copying .so to $ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/..."
     mkdir -p "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a"
     cp "$ANDROID_SO" "$ANDROID_DIR/app/src/main/jniLibs/arm64-v8a/libvauchi_platform.so"
 
     # Copy Kotlin bindings to local-bindings source set (only compiled with -PlocalBindings)
     if [[ -f "$KOTLIN_DIR/uniffi/vauchi_platform/vauchi_platform.kt" ]]; then
-        echo "  Copying Kotlin bindings to android-app/app/src/local-bindings/kotlin/uniffi/..."
+        echo "  Copying Kotlin bindings to $ANDROID_DIR/app/src/local-bindings/kotlin/uniffi/..."
         mkdir -p "$ANDROID_DIR/app/src/local-bindings/kotlin/uniffi/vauchi_platform"
         cp "$KOTLIN_DIR/uniffi/vauchi_platform/vauchi_platform.kt" \
            "$ANDROID_DIR/app/src/local-bindings/kotlin/uniffi/vauchi_platform/vauchi_platform.kt"
@@ -520,7 +521,8 @@ _dt-build-android:
     # debug build binds Keystore keys to authentication as release builds
     # do (vauchi/private#580, #1021). Word splitting is intended.
     printf "%b\n" "${YELLOW}Building Android APK (assembleDebug -PlocalBindings ${DT_GRADLE_ARGS:-})...${NC}"
-    cd android-app
+    source scripts/scripts/resolve-repo.sh
+    cd "$(repo_dir android-app)"
     # shellcheck disable=SC2086
     ./gradlew assembleDebug -PlocalBindings ${DT_GRADLE_ARGS:-} 2>&1 | tail -10
     printf "%b\n" "${GREEN}  Android build complete${NC}"
@@ -562,7 +564,9 @@ _dt-install-android:
     set -euo pipefail
     source "$(pwd)/just/device-test-lib.sh"
 
-    APK_PATH="android-app/app/build/outputs/apk/debug/app-debug.apk"
+    source scripts/scripts/resolve-repo.sh
+    ANDROID_DIR=$(repo_dir android-app)
+    APK_PATH="$ANDROID_DIR/app/build/outputs/apk/debug/app-debug.apk"
     if [[ ! -f "$APK_PATH" ]]; then
         printf "%b\n" "${RED}ERROR: APK not found: $APK_PATH${NC}"
         echo "Run: just _dt-build-android"
@@ -588,7 +592,9 @@ device-smoke-release:
     source "$(pwd)/just/device-test-lib.sh"
 
     PKG="app.vauchi"
-    APK_PATH="android-app/app/build/outputs/apk/release/app-release.apk"
+    source scripts/scripts/resolve-repo.sh
+    ANDROID_DIR=$(repo_dir android-app)
+    APK_PATH="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
 
     # Signed with the local debug keystore purely to make the release
     # variant installable. What is under test is the release build
@@ -606,7 +612,7 @@ device-smoke-release:
     fi
 
     printf "%b\n" "${YELLOW}Building Android APK (assembleRelease -PlocalBindings)...${NC}"
-    (cd android-app && ./gradlew assembleRelease -PlocalBindings 2>&1 | tail -10)
+    (cd "$ANDROID_DIR" && ./gradlew assembleRelease -PlocalBindings 2>&1 | tail -10)
 
     ANDROID_SERIAL=$(dt_detect_android_device)
 
@@ -651,7 +657,7 @@ device-smoke-release:
     if adb -s "$ANDROID_SERIAL" logcat -d | grep -q "FATAL EXCEPTION"; then
         printf "%b\n" "${RED}FAIL: the release build crashed on launch${NC}"
         adb -s "$ANDROID_SERIAL" logcat -d | grep -A 15 "FATAL EXCEPTION" | head -25
-        echo "Retrace with: android-app/app/build/outputs/mapping/release/mapping.txt"
+        echo "Retrace with: $ANDROID_DIR/app/build/outputs/mapping/release/mapping.txt"
         exit 1
     fi
 
@@ -785,7 +791,8 @@ dt-android-permission-test:
     SERIAL=$(dt_detect_android_device)
     printf "%b\n" "${YELLOW}Running exchange permission-denial test on $SERIAL...${NC}"
     printf "%b\n" "${YELLOW}(install the debug APK first via 'just rebuild-android' if needed)${NC}"
-    cd android-app
+    source scripts/scripts/resolve-repo.sh
+    cd "$(repo_dir android-app)"
     ANDROID_SERIAL="$SERIAL" ./gradlew connectedDebugAndroidTest \
         -PlocalBindings \
         -Pandroid.testInstrumentationRunnerArguments.class=app.vauchi.ui.PermissionDeniedExchangeTest \

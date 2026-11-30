@@ -102,7 +102,9 @@ test:release-gates:
     - python3 -m unittest tests/test_check_recipe_fail_closed.py
     - python3 -m unittest tests/test_session_init_sweep.py
     - python3 -m unittest tests/test_renamed_repos_lib.py
+    - python3 -m unittest tests/test_renamed_repo_remotes.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_android_checkout_recipes.py
+    - JUST_UNSTABLE=1 python3 -m unittest tests/test_android_project_metadata.py
     - python3 -m unittest tests/test_mr_ready_queue_trains.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_create_repo_recipe.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_ledger_recipe.py

@@ -1444,7 +1444,9 @@ published:
     printf "%-22s %-22s\n" "──────────────────────" "──────────────────────"
     CARGO_VER=$(git -C "$WS/core" show origin/main:Cargo.toml 2>/dev/null | grep '^version' | head -1 | sed 's/.*"\(.*\)"/\1/' || echo "?")
     printf "%-22s %-22s\n" "core (Cargo.toml)" "$CARGO_VER"
-    ANDROID_VER=$(git -C "$WS/android" show origin/main:app/build.gradle.kts 2>/dev/null | grep -E 'vauchi-platform:' | grep -v '//' | sed 's/.*vauchi-platform:\(.*\)").*/\1/' | head -1 || echo "?")
+    source "$WS/scripts/scripts/resolve-repo.sh"
+    ANDROID_CONSUMER_DIR=$(repo_dir android-app)
+    ANDROID_VER=$(git -C "$ANDROID_CONSUMER_DIR" show origin/main:app/build.gradle.kts 2>/dev/null | grep -E 'vauchi-platform:' | grep -v '//' | sed 's/.*vauchi-platform:\(.*\)").*/\1/' | head -1 || echo "?")
     printf "%-22s %-22s\n" "android (consumer)" "$ANDROID_VER"
     # iOS uses SPM git tags directly — consumer version is the swift tag
     IOS_VER=$(git -C "$WS/ios" show origin/main:Vauchi.xcodeproj/project.pbxproj 2>/dev/null | grep -E 'version.*=.*"[0-9]' | head -1 | sed 's/.*"\(.*\)".*/\1/' || echo "(uses spm tag)")

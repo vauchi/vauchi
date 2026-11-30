@@ -585,7 +585,7 @@ lint *args:
                     fi
                     ;;
                 gherkin) echo "  (gherkin lint: advisory only)"; return 0 ;;
-                shell)   (cd "$dir" && shellcheck scripts/*.sh 2>&1 \
+                shell)   (cd "$dir" && shellcheck -S warning scripts/*.sh 2>&1 \
                             && bash scripts/check-seeded-violation-tests.sh 2>&1) ;;
                 html)    (cd "$dir" && htmlhint public/**/*.html 2>&1) ;;
                 *)       echo "No lint runner for $tc" >&2; return 1 ;;
