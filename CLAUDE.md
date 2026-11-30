@@ -188,11 +188,14 @@ is off for this project; add new facts there.
 
 ## Reasoning Error Log
 
-- `.claude/docs/log_reasoning_errors.md` — committed, shared,
-  lightweight session entries. Append when self-caught, user-corrected,
-  or when review reveals a wrong claim / implementation / tool usage.
-  Promote a one-liner to "Common waste patterns" below after 3+
-  occurrences.
+- `.claude/docs/reasoning-errors/` — committed, shared, lightweight
+  session entries, one file per entry (`YYYY-MM-DD-<slug>.md`, format
+  in its README). Add one when self-caught, user-corrected, or when
+  review reveals a wrong claim / implementation / tool usage. Promote a
+  one-liner to "Common waste patterns" below after 3+ occurrences,
+  counting the frozen archive `.claude/docs/log_reasoning_errors.md`
+  (do not append to it: parallel MRs conflicted there, owner
+  2026-11-30).
 
 ### Common waste patterns (pattern-match before acting)
 
@@ -276,7 +279,7 @@ load cost many times over. Attribution and history:
   4 with this line in context; now blocked as **VGT14**
   (`_private/docs/lint-errors/vgt14-stale-add-pathspec.md`).
 
-When a `log_reasoning_errors.md` entry hits N≥3, OR a session reveals
+When a reasoning-error entry hits N≥3, OR a session reveals
 a clear recurrence with worked example, promote a one-liner here.
 
 ## Exploration
