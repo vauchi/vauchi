@@ -61,6 +61,7 @@ exec-in-repo repo +cmd:
 # ─── Modules ──────────────────────────────────────────────────────
 
 import 'just/architecture.just'
+import? 'scripts/just/cucumber.just'
 
 [doc('Multi-repo git operations')]
 mod git 'just/git.just'
