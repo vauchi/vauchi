@@ -584,7 +584,7 @@ e2e-maestro-critical platform="all" device="":
 # Run a two-device protocol scenario via the Phase 4 orchestrator.
 # Plan: _private/docs/planning/todo/2026-04-20-frontend-correctness-strategy-plan.md
 # Task 4.4. Boots two Android emulators (VAUCHI_AVD_{A,B}),
-# installs `android/app/build/outputs/apk/debug/app-debug.apk` on
+# installs `android-app/app/build/outputs/apk/debug/app-debug.apk` on
 # both, and runs the requested scenario from
 # `e2e/two-device/scenarios/`. Tears down cleanly on exit.
 #

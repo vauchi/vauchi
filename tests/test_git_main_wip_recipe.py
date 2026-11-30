@@ -123,6 +123,56 @@ class GitMainWipTests(unittest.TestCase):
             "the feature branch keeps its work as a WIP commit",
         )
 
+    def test_main_migrates_the_old_android_checkout_without_losing_feature_work(self) -> None:
+        ignore = self.ws / ".gitignore"
+        ignore.write_text(ignore.read_text() + "/android/\n/android-app/\n")
+        git(self.ws, "add", ".gitignore")
+        git(self.ws, "commit", "-qm", "ignore application checkouts")
+        git(self.ws, "push", "-q")
+        old = self.ws / "android"
+        make_repo(old, self.ws.parent / "android.git")
+        git(old, "switch", "-qc", "feature/rename")
+        (old / "README").write_text("Android work before migration\n")
+
+        result = self.run_main_wip()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        new = self.ws / "android-app"
+        self.assertTrue(new.is_dir(), result.stdout)
+        self.assertFalse(old.exists())
+        self.assertEqual(git(new, "branch", "--show-current"), "main")
+        self.assertEqual(git(new, "show", "feature/rename:README"),
+                         "Android work before migration")
+        self.assertEqual(git(new, "status", "--porcelain"), "")
+
+    def test_sync_migrates_android_and_preserves_its_uncommitted_feature_work(self) -> None:
+        helpers = self.ws / "scripts/scripts"
+        (helpers / "output-helpers.sh").write_text(OUTPUT_HELPERS + "\n" +
+            "progress_ok() { :; }; progress_info() { :; }; progress_fail() { :; }; summary_mix() { :; }\n")
+        (helpers / "path-overrides.sh").write_text("#!/bin/sh\nexit 1\n")
+        ignore = self.ws / ".gitignore"
+        ignore.write_text(ignore.read_text() + "/android/\n/android-app/\n")
+        git(self.ws, "add", ".gitignore")
+        git(self.ws, "commit", "-qm", "ignore application checkouts")
+        git(self.ws, "push", "-q")
+        old = self.ws / "android"
+        make_repo(old, self.ws.parent / "android.git")
+        git(old, "switch", "-qc", "feature/rename")
+        (old / "README").write_text("uncommitted Android work\n")
+        head = git(old, "rev-parse", "HEAD")
+
+        result = subprocess.run(["just", "git", "sync"], cwd=self.ws,
+                                env=dict(os.environ, JUST_UNSTABLE="1"),
+                                capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        new = self.ws / "android-app"
+        self.assertTrue(new.is_dir(), result.stdout)
+        self.assertFalse(old.exists())
+        self.assertEqual(git(new, "branch", "--show-current"), "feature/rename")
+        self.assertEqual(git(new, "rev-parse", "HEAD"), head)
+        self.assertEqual((new / "README").read_text(), "uncommitted Android work\n")
+
     def test_every_app_hardware_and_display_clone_is_switched_to_main(self) -> None:
         components = (
             "android-display", "android-hw", "apple-display", "apple-hw",

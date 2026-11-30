@@ -75,7 +75,7 @@ numbers, or any content.
 | [windows-app/](windows-app/) | Native Windows app (WinUI 3 / C#) |
 | [gtk-display/](gtk-display/) | Native Linux app (GTK4 + libadwaita) |
 | [qt-display/](qt-display/) | Native Linux app (Qt variant) |
-| [android/](android/) | Android app (Kotlin/Compose) |
+| [android-app/](android-app/) | Android app (Kotlin/Compose) |
 | [ios/](ios/) | iOS app (SwiftUI) |
 | [linux-hw/](linux-hw/) | Hardware shell for Linux (BlueZ, PC/SC, PipeWire, mDNS) |
 | [linux-app/](linux-app/) | Linux app: assembles Core, linux-hw and the GTK, Qt, CLI and TUI display shells (ADR-078) |

@@ -30,6 +30,8 @@ main mode='':
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     timer_start
+    source just/renamed-repos-lib.sh
+    migrate_renamed_repo_dirs .
 
     # First pass: collect dirty repos and show changes
     dirty_repos=()
@@ -763,6 +765,8 @@ sync:
             sync_repo "${dir%/}" "$dir" "$repo_n"
         fi
     done
+    source just/renamed-repos-lib.sh
+    migrate_renamed_repo_dirs .
     summary_mix "$ok_count" "$fail_count" "$(timer_elapsed)"
 
 # Show branch status for all repos (branch, ahead/behind, merged)

@@ -120,7 +120,7 @@ core-freshness:
     echo ""
     echo "── Local Bindings ──"
     IOS_LOCAL="$ROOT/ios/Vauchi/Generated"
-    ANDROID_LOCAL="$ROOT/android/app/src/local-bindings"
+    ANDROID_LOCAL="$ROOT/android-app/app/src/local-bindings"
     if [ -d "$IOS_LOCAL" ] && [ "$(ls -A "$IOS_LOCAL" 2>/dev/null)" ]; then
         _dev_status "iOS:" "$GREEN" "wired"
     else

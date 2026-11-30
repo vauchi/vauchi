@@ -164,5 +164,111 @@ class RenamedRepoDirs(unittest.TestCase):
         assert not (tmp_path / "gtk-display").exists()
 
 
+    def test_android_rename_preserves_branch_index_work_and_build_files(self):
+        old = self.workspace / "android"
+        checkout(old, "git@gitlab.com:vauchi/android.git")
+        git(old, "config", "user.name", "Rename test")
+        git(old, "config", "user.email", "test@example.invalid")
+        git(old, "config", "commit.gpgsign", "false")
+        (old / "tracked").write_text("base\n")
+        git(old, "add", "tracked")
+        git(old, "commit", "-qm", "fixture")
+        git(old, "switch", "-c", "issue/1234")
+        (old / "tracked").write_text("staged\n")
+        git(old, "add", "tracked")
+        (old / "tracked").write_text("unstaged\n")
+        (old / "build").mkdir()
+        (old / "build/kept").write_text("local artifact\n")
+        before = [git(old, *args) for args in [
+            ("rev-parse", "HEAD"), ("branch", "--show-current"),
+            ("status", "--porcelain"), ("diff",), ("diff", "--cached")]]
+
+        result = migrate(self.workspace)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        new = self.workspace / "android-app"
+        self.assertTrue(new.is_dir(), result.stdout)
+        self.assertFalse(old.exists())
+        after = [git(new, *args) for args in [
+            ("rev-parse", "HEAD"), ("branch", "--show-current"),
+            ("status", "--porcelain"), ("diff",), ("diff", "--cached")]]
+        self.assertEqual(after, before)
+        self.assertEqual((new / "build/kept").read_text(), "local artifact\n")
+        self.assertEqual(git(new, "remote", "get-url", "origin"),
+                         "git@gitlab.com:vauchi/android-app.git")
+        again = migrate(self.workspace)
+        self.assertEqual((again.returncode, again.stdout), (0, ""))
+
+    def test_already_moved_android_checkout_repairs_its_old_origin(self):
+        new = self.workspace / "android-app"
+        checkout(new, "https://gitlab.com/vauchi/android.git")
+
+        result = migrate(self.workspace)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(new, "remote", "get-url", "origin"),
+                         "https://gitlab.com/vauchi/android-app.git")
+
+    def test_android_rename_updates_explicit_push_url_and_keeps_other_mirrors(self):
+        old = self.workspace / "android"
+        checkout(old, "git@gitlab.com:vauchi/android.git")
+        git(old, "config", "--add", "remote.origin.pushurl",
+            "ssh://git@gitlab.com/vauchi/android.git")
+        git(old, "config", "--add", "remote.origin.pushurl",
+            "git@example.invalid:owner/fork.git")
+
+        result = migrate(self.workspace)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(git(self.workspace / "android-app", "config", "--get-all",
+                             "remote.origin.pushurl").splitlines(), [
+            "ssh://git@gitlab.com/vauchi/android-app.git",
+            "git@example.invalid:owner/fork.git"])
+
+    def test_remote_write_failure_is_reported_and_work_remains_recoverable(self):
+        old = self.workspace / "android"
+        checkout(old, "git@gitlab.com:vauchi/android.git")
+        (old / "kept").write_text("work\n")
+        script = ('source "$1"; git() { '
+                  'case "$*" in *"remote set-url"*) return 73;; esac; '
+                  'command git "$@"; }; migrate_renamed_repo_dirs "$2"')
+
+        result = subprocess.run(["bash", "-c", script, "_", str(LIB),
+                                 str(self.workspace)], capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("could not update origin", result.stderr)
+        self.assertNotIn("android -> android-app", result.stdout)
+        new = self.workspace / "android-app"
+        self.assertEqual((new / "kept").read_text(), "work\n")
+        recovered = migrate(self.workspace)
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assertEqual(git(new, "remote", "get-url", "origin"),
+                         "git@gitlab.com:vauchi/android-app.git")
+
+
+    def test_push_url_write_failure_does_not_report_completed_migration(self):
+        old = self.workspace / "android"
+        checkout(old, "git@gitlab.com:vauchi/android.git")
+        git(old, "config", "remote.origin.pushurl", "git@gitlab.com:vauchi/android.git")
+        (old / "kept").write_text("work\n")
+        script = ('source "$1"; git() { '
+                  'case "$*" in *"config --fixed-value"*) return 73;; esac; '
+                  'command git "$@"; }; migrate_renamed_repo_dirs "$2"')
+
+        result = subprocess.run(["bash", "-c", script, "_", str(LIB),
+                                 str(self.workspace)], capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("could not update origin push URL", result.stderr)
+        self.assertNotIn("android -> android-app", result.stdout)
+        new = self.workspace / "android-app"
+        self.assertEqual((new / "kept").read_text(), "work\n")
+        recovered = migrate(self.workspace)
+        self.assertEqual(recovered.returncode, 0, recovered.stderr)
+        self.assertEqual(git(new, "remote", "get-url", "--push", "origin"),
+                         "git@gitlab.com:vauchi/android-app.git")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -26,7 +26,7 @@ build-android mode="debug":
 # Build Android APK
 [group('mobile')]
 android mode="debug": (build-android mode)
-    cd android && ./gradlew assemble{{ capitalize(mode) }}
+    cd android-app && ./gradlew assemble{{ capitalize(mode) }}
 
 # Build iOS framework (macOS only)
 # NOTE: Requires ios/build-ios.sh — see platform-bindings skill
@@ -186,7 +186,7 @@ check-ios:
 [script]
 check-android:
     set -e
-    cd android
+    cd android-app
     echo "── Android: Lint ──"
     ./gradlew lint
     echo ""

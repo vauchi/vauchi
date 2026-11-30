@@ -6,6 +6,7 @@
 # Ignore all subdirectories (separate repos)
 # ===========================================
 /android/
+/android-app/
 /core/
 /relay/
 /cli/

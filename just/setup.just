@@ -300,8 +300,8 @@ session-init:
         [[ "$MACOS_PIN" == "null" ]] && MACOS_PIN="?"
     fi
     ANDROID_PIN=""
-    if [[ -f "android/app/build.gradle.kts" ]]; then
-        ANDROID_PIN=$(grep 'app\.vauchi:vauchi-platform:' android/app/build.gradle.kts 2>/dev/null | head -1 | sed 's/.*:\([0-9].*\)".*/\1/' || echo "?")
+    if [[ -f "android-app/app/build.gradle.kts" ]]; then
+        ANDROID_PIN=$(grep 'app\.vauchi:vauchi-platform:' android-app/app/build.gradle.kts 2>/dev/null | head -1 | sed 's/.*:\([0-9].*\)".*/\1/' || echo "?")
     fi
     echo "  platform-swift latest: ${SWIFT_LATEST:-?}"
     [[ -n "$IOS_PIN" ]] && echo "  iOS pinned:           $IOS_PIN"
@@ -1498,9 +1498,9 @@ clean:
     done
 
     # Android build
-    if [[ -d "android/app/build" ]]; then
-        echo "  Cleaning android/app/build"
-        rm -rf android/app/build
+    if [[ -d "android-app/app/build" ]]; then
+        echo "  Cleaning android-app/app/build"
+        rm -rf android-app/app/build
     fi
 
     # iOS build

@@ -127,8 +127,8 @@ profile = true
 description = "Gherkin feature files, the executable specification"
 
 [[repo]]
-name = "android"
-path = "android"
+name = "android-app"
+path = "android-app"
 ecosystem = "gradle"
 public = true
 mobile = true
