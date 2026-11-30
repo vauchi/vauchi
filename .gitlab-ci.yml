@@ -23,13 +23,13 @@
 include:
   - template: Security/Secret-Detection.gitlab-ci.yml
   - project: 'vauchi/scripts'
-    ref: 976b7e650f79906a6d0f780cbe8698204da268f8
+    ref: e0eaec44ebbed346fe95c9a53d1a5ead6242af43
     file:
       - '/ci-templates/reuse.yml'
       - '/ci-templates/github-mirror.yml'
 
 variables:
-  VAUCHI_SCRIPTS_REF: "976b7e650f79906a6d0f780cbe8698204da268f8"
+  VAUCHI_SCRIPTS_REF: "e0eaec44ebbed346fe95c9a53d1a5ead6242af43"
 
 # Superseded pipelines auto-cancel so stale runs don't hog shared runners
 # (the dominant queue-time cause). Jobs are interruptible by default and
