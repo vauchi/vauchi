@@ -148,6 +148,10 @@ cli/.cargo/config.toml
 cli-display/.cargo/config.toml
 relay/.cargo/config.toml
 
+# Local Cargo path overrides, written by `just setup-path-overrides`
+# (ADR-078 item 10, vauchi/private#1447). One file for the workspace.
+/.cargo/config.toml
+
 # Local semantic search index (just semindex / semsearch)
 .cache/
 
