@@ -1586,6 +1586,41 @@ socratic-review repo='' reviewer='both':
     dir=$(repo_dir "{{repo}}")
     bash scripts/scripts/socratic-review.sh "$dir" "{{reviewer}}"
 
+# Usage: just agent-team tier [repo]
+#        just agent-team route [repo]
+#        just agent-team review|redteam [repo] [auto|codex|kimi|claude[,..]]
+#        just agent-team consult <file> [auto|codex|kimi|claude[,..]]
+#        just agent-team outcome <run-id> <provider> F<n> <confirmed|refuted|duplicate|unactionable> [note...]
+#        just agent-team score
+#
+# `tier` rates the branch from its changed paths and names who writes and
+# which critics it needs. `route` adds the level (0 to 3) and the model and
+# effort each critic would run at; for ordinary code it asks Jev (TypeSafe)
+# seven yes/no questions about the diff when a key file exists, and code
+# turns the answers into the level. The critic roles run read-only on the providers
+# other than the session's own (VAUCHI_AGENT), and every run and every
+# finding's outcome goes into the findings ledger, which `score` totals per
+# role, provider and model. Advisory, not a gate.
+#
+# Agent team: tier a change, run independent critics, score their findings
+[group('tools')]
+[no-cd]
+[script]
+[positional-arguments]
+agent-team cmd *args:
+    set -euo pipefail
+    source scripts/scripts/resolve-repo.sh
+    cmd="$1"
+    shift
+    case "$cmd" in
+        tier|route|review|redteam)
+            dir=$(repo_dir "${1:-}")
+            [ $# -gt 0 ] && shift
+            exec bash scripts/scripts/agent-team.sh "$cmd" "$dir" "$@"
+            ;;
+        *) exec bash scripts/scripts/agent-team.sh "$cmd" "$@" ;;
+    esac
+
 # Check file sizes against thresholds (src: 500/1000, test: 800/1200)
 [group('tools')]
 [script]
