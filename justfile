@@ -1969,6 +1969,7 @@ help:
       just check-annotations [repo]  Check @scenario coverage
       just check-lifecycle    Validate feature lifecycle tags
       just reuse [repo]       REUSE / SPDX license header check
+      just dup-check [repo]   CI's jscpd duplication ratchet, on committed HEAD
       just metrics            Engineering metrics dashboard
       just lint-docs          Check doc naming, links, license text
       just sync-locales       Validate locale files
@@ -2714,6 +2715,38 @@ reuse repo='':
         }
         for_each_repo _reuse_repo
     fi
+
+# CI's quality:jscpd duplication ratchet on a repo's committed HEAD
+# against its origin/main, before the push (private#1506). Settings come
+# from the job's template; see scripts/scripts/dup-check.sh.
+# Usage: just dup-check [repo] [--quiet]   (omit: every repo whose CI runs the job)
+[group('tools')]
+[script]
+dup-check *args:
+    set -euo pipefail
+    source scripts/scripts/quiet-runner.sh
+    _qr_parse_args {{args}}
+    source scripts/scripts/resolve-repo.sh
+    runs_jscpd() { grep -qs -e '\.duplication-jscpd-job' "$1/.gitlab-ci.yml"; }
+    dirs=()
+    if [[ -n "${_QR_REPO:-}" && "$_QR_REPO" != all ]]; then
+        dir=$(repo_dir "$_QR_REPO")
+        if ! runs_jscpd "$dir"; then
+            echo "dup-check: $_QR_REPO's CI does not run quality:jscpd; nothing to check"
+            exit 0
+        fi
+        dirs=("$dir")
+    else
+        for entry in "${REPO_REGISTRY[@]}"; do
+            IFS=: read -r name _ _ <<< "$entry"
+            dir=$(repo_dir "$name")
+            if runs_jscpd "$dir"; then dirs+=("$dir"); fi
+        done
+    fi
+    for dir in "${dirs[@]}"; do
+        run_step "${dir##*/}" bash scripts/scripts/dup-check.sh "$dir"
+    done
+    print_summary dup-check
 
 # Search by drift-detector concept (uses concept aliases from driftconfig.toml)
 # Usage: just concept exchange     (finds exchange + proximity + qr + nfc + ble + audio + prekey)
