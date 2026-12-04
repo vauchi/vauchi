@@ -100,6 +100,7 @@ test:release-gates:
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_component_lifecycle.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_component_search.py
     - python3 -m unittest tests/test_check_recipe_fail_closed.py
+    - python3 -m unittest tests/test_dup_check_recipe.py
     - python3 -m unittest tests/test_session_init_sweep.py
     - python3 -m unittest tests/test_renamed_repos_lib.py
     - python3 -m unittest tests/test_renamed_repo_remotes.py
