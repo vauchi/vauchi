@@ -124,6 +124,12 @@ check *args:
         echo "ERROR: repo '${_QR_REPO:-}' has no configured format, lint or test checks" >&2
         exit 1
     fi
+    # CI's quality:jscpd ratchet where CI runs it, so a new clone fails
+    # before the push (private#1506).
+    if [[ -z "${_QR_REPO:-}" || "$_QR_REPO" == all ]] \
+        || grep -qs -e '\.duplication-jscpd-job' "$(repo_dir "$_QR_REPO")/.gitlab-ci.yml"; then
+        phases+=(dup-check)
+    fi
     if quiet_enabled; then
         _QR_TOTAL_START=$SECONDS
         export _QR_SHARED_DIR
