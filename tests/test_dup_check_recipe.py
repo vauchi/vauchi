@@ -89,6 +89,40 @@ class DupCheckRecipeTests(unittest.TestCase):
                 self.assertEqual(self.called(), [str(self.workspace / "core")])
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def check_phases(self, arguments):
+        """The `just` children `just check <arguments>` starts, by recipe name."""
+        bin_dir = self.workspace / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        just = bin_dir / "just"
+        just.write_text('#!/bin/sh\nprintf "%s\\n" "$1" >> "$JUST_CALLS"\n', encoding="utf-8")
+        just.chmod(0o755)
+        ignored_results = self.workspace / "core" / "scripts" / "check-ignored-results.sh"
+        ignored_results.parent.mkdir(exist_ok=True)
+        ignored_results.write_text("exit 0\n", encoding="utf-8")
+        log = self.workspace / "just-calls.txt"
+        log.write_text("", encoding="utf-8")
+        environment = os.environ.copy()
+        environment.update(PATH=f"{bin_dir}:{environment['PATH']}", JUST_CALLS=str(log))
+        environment.pop("_QR_SHARED_DIR", None)
+        environment.pop("VAUCHI_QUIET", None)
+        subprocess.run(["bash", "-c", recipe("check", arguments)], cwd=self.workspace,
+                       env=environment, text=True, capture_output=True, timeout=30)
+        return log.read_text(encoding="utf-8").split()
+
+    # @internal — developer check orchestration, no product feature
+    def test_check_runs_dup_check_for_a_repo_whose_ci_runs_the_job(self):
+        for arguments in (["core"], ["core", "--quiet"], [], ["--quiet"]):
+            with self.subTest(arguments=arguments):
+                self.assertIn("dup-check", self.check_phases(arguments))
+
+    # @internal — developer check orchestration, no product feature
+    def test_check_leaves_dup_check_out_for_a_repo_whose_ci_does_not(self):
+        for arguments in (["relay"], ["relay", "--quiet"]):
+            with self.subTest(arguments=arguments):
+                phases = self.check_phases(arguments)
+                self.assertIn("fmt-check", phases)
+                self.assertNotIn("dup-check", phases)
+
 
 if __name__ == "__main__":
     unittest.main()
