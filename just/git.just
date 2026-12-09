@@ -450,6 +450,11 @@ push-all mode='full': _credentials
     if [[ ${#pushed[@]} -gt 0 || ${#wip_blocked[@]} -gt 0 || ${#push_failed[@]} -gt 0 ]]; then
         summary_mix "${#pushed[@]}" "$((${#wip_blocked[@]} + ${#push_failed[@]}))" "$elapsed"
     fi
+    # After every repository had its turn: a caller that reads only the
+    # exit code must not take a refused push for a pushed one (private#1553).
+    if [[ ${#wip_blocked[@]} -gt 0 || ${#push_failed[@]} -gt 0 ]]; then
+        exit 1
+    fi
 
 # Push a single repo, retrying with --force-with-lease on non-fast-forward failure.
 # Mirrors the fallback already used by `just gitlab mr-create`, but for the
