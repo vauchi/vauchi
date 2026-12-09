@@ -19,6 +19,16 @@ import 'git-audit.just'
 set shell := ["bash", "-cu"]
 set script-interpreter := ["bash", "-eu"]
 
+# Every recipe that reaches a remote depends on this one: a credential
+# helper that returns nothing stops the run before the first repository
+# (private#1547, just/git-credentials-lib.sh).
+[no-cd]
+[script]
+_credentials:
+    source scripts/scripts/for-each-repo.sh
+    source just/git-credentials-lib.sh
+    require_git_credentials
+
 # Save changes, checkout main, and pull latest in all repos
 # Usage: just git main          (interactive — prompts with wip/stash/abort)
 #        just git main yes      (non-interactive — auto-stash without prompting)
@@ -26,7 +36,7 @@ set script-interpreter := ["bash", "-eu"]
 #        just git main discard  (non-interactive — discard all uncommitted changes)
 [no-cd]
 [script]
-main mode='':
+main mode='': _credentials
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     timer_start
@@ -254,7 +264,7 @@ checkout-main:
 # Fetch all repos
 [no-cd]
 [script]
-fetch:
+fetch: _credentials
     source scripts/scripts/output-helpers.sh
     timer_start
     out_begin
@@ -297,7 +307,7 @@ branches:
 # Pull latest changes from all repos
 [no-cd]
 [script]
-pull-all:
+pull-all: _credentials
     source scripts/scripts/output-helpers.sh
     timer_start
     out_begin
@@ -352,7 +362,7 @@ pull-all:
 #        just git push-all skip-tests   (fmt + clippy only, skip tests)
 [no-cd]
 [script]
-push-all mode='full':
+push-all mode='full': _credentials
     source scripts/scripts/output-helpers.sh
     timer_start
     if [[ "{{ mode }}" == "skip-tests" ]]; then
@@ -448,7 +458,7 @@ push-all mode='full':
 #        just git push-retry core     (specific repo)
 [no-cd]
 [script]
-push-retry repo='':
+push-retry repo='': _credentials
     source scripts/scripts/output-helpers.sh
     set -euo pipefail
     dir="{{ repo }}"
@@ -489,7 +499,7 @@ push-retry repo='':
 # Usage: just git diff-main [repo]   (omit repo to diff all repos with branches)
 [no-cd]
 [script]
-diff-main repo='':
+diff-main repo='': _credentials
     set -euo pipefail
     if [[ -n "{{ repo }}" ]]; then
         dir="{{ repo }}"
@@ -529,7 +539,7 @@ diff-main repo='':
 # Usage: just git rebase-main [repo]   (omit repo to rebase all feature branches)
 [no-cd]
 [script]
-rebase-main repo='':
+rebase-main repo='': _credentials
     source scripts/scripts/output-helpers.sh
     set -euo pipefail
     rebase_repo() {
@@ -606,7 +616,7 @@ rebase-main repo='':
 # Usage: just git log-branch [repo]   (omit repo to show all feature branches)
 [no-cd]
 [script]
-log-branch repo='':
+log-branch repo='': _credentials
     set -euo pipefail
     log_repo() {
         local label="$1" dir="$2"
@@ -649,7 +659,7 @@ log-branch repo='':
 # GitLab rewrote on the server onto their upstream (private#1454).
 [no-cd]
 [script]
-sync mode='':
+sync mode='': _credentials
     source scripts/scripts/output-helpers.sh
     set -euo pipefail
     timer_start

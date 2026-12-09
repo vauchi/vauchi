@@ -9,7 +9,7 @@
 #        just git cleanup run      (delete branches and prune refs)
 [no-cd]
 [script]
-cleanup mode='dry-run':
+cleanup mode='dry-run': _credentials
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     source scripts/scripts/git-helpers.sh
@@ -203,7 +203,7 @@ stash-list:
 #        just git branch-health cleanup  (audit + delete merged/in-main branches)
 [no-cd]
 [script]
-branch-health mode='audit':
+branch-health mode='audit': _credentials
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     source scripts/scripts/git-helpers.sh
@@ -368,7 +368,7 @@ branch-health mode='audit':
 #        just git branch-inspect feature/my-feature
 [no-cd]
 [script]
-branch-inspect name:
+branch-inspect name: _credentials
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     source scripts/scripts/git-helpers.sh
@@ -453,7 +453,7 @@ branch-inspect name:
 #        just git stale-branches 7       (7-day threshold)
 [no-cd]
 [script]
-stale-branches days='14':
+stale-branches days='14': _credentials
     source scripts/scripts/output-helpers.sh
     source scripts/scripts/for-each-repo.sh
     source scripts/scripts/git-helpers.sh
