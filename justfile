@@ -660,12 +660,15 @@ commit:
 [script]
 commit-repo repo message:
     set -euo pipefail
-    dir="{{ repo }}"
+    # quote(): the arguments are text. Pasted between double quotes, a
+    # message's own quotes ended the string and its $(...) ran (private#1548).
+    dir={{ quote(repo) }}
+    message={{ quote(message) }}
     if [[ "$dir" == "." || "$dir" == "root" ]]; then
         dir="."
         label="vauchi (root)"
     else
-        label="{{ repo }}"
+        label="$dir"
     fi
     if [[ "$dir" != "." && ! -d "$dir/.git" ]]; then
         echo "ERROR: $dir is not a git repo" >&2
@@ -675,7 +678,7 @@ commit-repo repo message:
     head_msg=$(git -C "$dir" log -1 --format=%s 2>/dev/null || true)
     if [[ "$head_msg" == wip:* ]]; then
         echo "WARNING: HEAD is a WIP commit: $head_msg"
-        echo "Consider running 'just git wip-undo {{ repo }}' first to restore WIP changes,"
+        echo "Consider running 'just git wip-undo $dir' first to restore WIP changes,"
         echo "then commit properly."
         echo ""
     fi
@@ -700,7 +703,7 @@ commit-repo repo message:
         echo "$label: only untracked files — nothing staged (use 'git -C $dir add <file>' to stage)"
         exit 0
     fi
-    git -C "$dir" commit -m "{{ message }}"
+    git -C "$dir" commit -m "$message"
     echo ""
     echo "Committed in $label"
 
