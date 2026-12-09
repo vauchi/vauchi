@@ -115,6 +115,45 @@ class GitPushAllTests(unittest.TestCase):
         self.assertTrue(remote_has(self.new, "issue/2"), result.stdout + result.stderr)
         self.assertEqual(git(self.new, "rev-parse", "--abbrev-ref", "issue/2@{u}"), "origin/issue/2")
 
+    def test_a_run_in_which_every_push_went_through_exits_zero(self) -> None:
+        result = self.run_push_all()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_a_refused_push_fails_the_run_after_the_other_repositories_are_pushed(self) -> None:
+        # vauchi/private#1553: a pre-push gate refused one repository, the
+        # summary said "1 failed", and the recipe still exited 0.
+        refused = self.ws / "refused"
+        make_repo(refused, Path(self._tmp.name) / "refused.git")
+        commit_on_branch(refused, "issue/3")
+        hooks = refused / ".git" / "hooks"
+        hooks.mkdir(exist_ok=True)
+        pre_push = hooks / "pre-push"
+        pre_push.write_text("#!/bin/sh\necho 'gate says no' >&2\nexit 1\n", encoding="utf-8")
+        pre_push.chmod(0o755)
+        git(refused, "config", "core.hooksPath", str(hooks))
+
+        result = self.run_push_all()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Push failed (1): refused", result.stdout)
+        self.assertFalse(remote_has(refused, "issue/3"))
+        self.assertTrue(remote_has(self.new, "issue/2"), "the repository after it is still pushed")
+
+    def test_a_repository_held_back_by_a_wip_commit_fails_the_run_too(self) -> None:
+        held = self.ws / "held"
+        make_repo(held, Path(self._tmp.name) / "held.git")
+        git(held, "switch", "-q", "-c", "issue/4")
+        (held / "README").write_text("half done\n", encoding="utf-8")
+        git(held, "commit", "-q", "-am", "wip: half done")
+
+        result = self.run_push_all()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("WIP-blocked (1): held", result.stdout)
+        self.assertFalse(remote_has(held, "issue/4"))
+
+
 
 if __name__ == "__main__":
     unittest.main()
