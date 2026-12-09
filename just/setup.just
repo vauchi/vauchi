@@ -42,6 +42,13 @@ session-init:
     echo "── Session init ──"
     WARN=0
 
+    # The fetches below discard stderr: a credential helper that cannot
+    # answer shows as a username prompt per private repository, or as
+    # "offline?" without a terminal (private#1547).
+    source scripts/scripts/for-each-repo.sh
+    source just/git-credentials-lib.sh
+    require_git_credentials
+
     # ── Workspace slot: one session per full workspace clone ──
     echo ""
     echo "── slot ──"
