@@ -156,13 +156,16 @@ class GitCredentialCheck(unittest.TestCase):
         )
 
     def just_git(self, *args: str, **extra_env: str) -> subprocess.CompletedProcess:
+        return self.just("git", *args, **extra_env)
+
+    def just(self, *args: str, **extra_env: str) -> subprocess.CompletedProcess:
         inherited = {
             key: value
             for key, value in os.environ.items()
             if key not in ("GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT")
         }
         return subprocess.run(
-            ["just", "git", *args],
+            ["just", *args],
             cwd=self.ws,
             env={
                 **inherited,
@@ -280,6 +283,32 @@ class GitCredentialCheck(unittest.TestCase):
                 self.assertIn(f"https://{HOST}", result.stderr)
                 self.assertIn(HELPER_ERROR, result.stderr)
                 self.assertFalse(self.askpass_log.exists(), "the check itself asks nobody")
+
+    def test_session_init_stops_before_it_holds_the_slot_or_fetches(self) -> None:
+        # session-init fetches every repository with stderr discarded: a
+        # broken helper showed there as a username prompt per repository,
+        # or as "offline?" without a terminal.
+        self.use_helper(BROKEN_HELPER)
+
+        result = self.just("session-init")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("── slot ──", result.stdout)
+        self.assertFalse((self.ws / ".slot.lock").exists(), "the slot is not held")
+        self.assertIn(f"https://{HOST}", result.stderr)
+        self.assertIn(HELPER_ERROR, result.stderr)
+
+    def test_session_init_goes_on_when_the_helper_answers(self) -> None:
+        self.use_helper(ANSWERING_HELPER)
+
+        # The fixture workspace has no hooks to install, so the run ends
+        # there; only what happens up to the slot is asserted.
+        result = self.just("session-init")
+
+        self.assertIn("── slot ──", result.stdout, result.stderr)
+        self.assertNotIn("git credentials", result.stderr)
+        self.assertEqual(self.helper_log.read_text(encoding="utf-8"), "get\n")
+
 
 
 if __name__ == "__main__":
