@@ -99,9 +99,11 @@ the narrow form was inconclusive.
   / `git diff` without limits.
 - For ad-hoc git work, `git -C <dir> log --oneline -N` (default N=15)
   and `git -C <dir> diff --stat` first; widen only if inconclusive.
-- `cargo check` / `just test` failures (when not in `--quiet`) → pipe
-  through `tail -50`. Re-run targeted (`cargo check -p <crate>`,
-  `just test-name <pat> <repo>`) instead of the full workspace.
+- `cargo check` / `just test` failures (when not in `--quiet`) → send the
+  output to a log file and read its end; a pipe hides the command's exit
+  status and can cut the line you need. Re-run targeted
+  (`cargo check -p <crate>`, `just test-name <pat> <repo>`) instead of
+  the full workspace.
 - `Read` a large file → check `wc -l` or use `Glob` to confirm size
   first. For files >500 lines, always pass `offset` + `limit`. Default
   2000-line read is wasteful when you know which region you need.
@@ -129,7 +131,8 @@ New problems start in `_private/docs/backlog/` with **investigation only**;
 no implementation plans or `plan.md` files. When scheduled, move the record to
 `_private/docs/problems/` and set status `intake`.
 
-**Alert threshold**: 5+ unreviewed problems in `_private/docs/problems/` with status `intake`.
+**Alert threshold**: `just problem-audit` warns above 10 problems in
+`_private/docs/problems/` with status `intake` and fails above 15.
 **Staleness threshold**: 60 days (backlog), 14 days (intake), or 30 days (other
 phases).
 
