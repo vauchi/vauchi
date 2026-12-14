@@ -652,7 +652,10 @@ session-end:
     echo "── hook errors this session ──"
     SESSION_LOG=".claude/.session-errors"
     # Read before the block below deletes the log; printed further down.
-    SPAWN_LINES=$(grep '"category":"subagent-spawn"' "$SESSION_LOG" 2>/dev/null || true)
+    # Each line is parsed as JSON, so spacing does not matter, a malformed
+    # line is skipped, and a phrase inside another entry is not a spawn.
+    SPAWN_AGENTS=$(jq -rR 'fromjson? | select(type == "object" and .category == "subagent-spawn")
+        | (.agent // "unknown") | tostring | gsub("[\r\n]"; " ")' "$SESSION_LOG" 2>/dev/null || true)
     if [[ -f "$SESSION_LOG" && -s "$SESSION_LOG" ]]; then
         TOTAL=$(wc -l < "$SESSION_LOG" | tr -d ' ')
         echo "  $TOTAL hook block(s) recorded:"
@@ -903,14 +906,16 @@ session-end:
     # Subagent tokens are the top cost driver yet invisible per session
     # (log-subagent-spawn.sh tallies them). Surface the count so a heavy
     # session is noticed live; weekly cost trend is `just token-report`.
-    # The lines were read before the hook-errors block deleted the log.
-    if [[ -n "$SPAWN_LINES" ]]; then
-        SPAWNS=$(printf '%s\n' "$SPAWN_LINES" | wc -l | tr -d ' ')
+    # The agents were read before the hook-errors block deleted the log.
+    # awk keeps the top six and reads to the end, so no stage of the pipe
+    # is cut off early (SIGPIPE under pipefail); `|| true` keeps the report
+    # from ever stopping session-end.
+    if [[ -n "$SPAWN_AGENTS" ]]; then
+        SPAWNS=$(printf '%s\n' "$SPAWN_AGENTS" | wc -l | tr -d ' ')
         echo ""
         echo "── subagent spawns this session: $SPAWNS ──"
-        printf '%s\n' "$SPAWN_LINES" \
-            | jq -r '.agent' 2>/dev/null | sort | uniq -c | sort -rn | head -6 \
-            | while read -r n a; do echo "    $n  $a"; done
+        printf '%s\n' "$SPAWN_AGENTS" | sort | uniq -c | sort -rn \
+            | awk 'NR <= 6 { n = $1; sub(/^ *[0-9]+ /, ""); print "    " n "  " $0 }' || true
         echo "  Heavy? Check per-week cost with: just token-report"
     fi
 
