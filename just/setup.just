@@ -651,6 +651,8 @@ session-end:
     echo ""
     echo "── hook errors this session ──"
     SESSION_LOG=".claude/.session-errors"
+    # Read before the block below deletes the log; printed further down.
+    SPAWN_LINES=$(grep '"category":"subagent-spawn"' "$SESSION_LOG" 2>/dev/null || true)
     if [[ -f "$SESSION_LOG" && -s "$SESSION_LOG" ]]; then
         TOTAL=$(wc -l < "$SESSION_LOG" | tr -d ' ')
         echo "  $TOTAL hook block(s) recorded:"
@@ -900,18 +902,15 @@ session-end:
     # Subagent tokens are the top cost driver yet invisible per session
     # (log-subagent-spawn.sh tallies them). Surface the count so a heavy
     # session is noticed live; weekly cost trend is `just token-report`.
-    SE_LEDGER=".claude/.session-errors"
-    if [[ -f "$SE_LEDGER" ]]; then
-        SPAWNS=$(grep -c '"category":"subagent-spawn"' "$SE_LEDGER" 2>/dev/null || true)
-        SPAWNS=${SPAWNS:-0}
-        if [[ "$SPAWNS" -gt 0 ]]; then
-            echo ""
-            echo "── subagent spawns this session: $SPAWNS ──"
-            grep '"category":"subagent-spawn"' "$SE_LEDGER" 2>/dev/null \
-                | jq -r '.agent' 2>/dev/null | sort | uniq -c | sort -rn | head -6 \
-                | while read -r n a; do echo "    $n  $a"; done
-            echo "  Heavy? Check per-week cost with: just token-report"
-        fi
+    # The lines were read before the hook-errors block deleted the log.
+    if [[ -n "$SPAWN_LINES" ]]; then
+        SPAWNS=$(printf '%s\n' "$SPAWN_LINES" | wc -l | tr -d ' ')
+        echo ""
+        echo "── subagent spawns this session: $SPAWNS ──"
+        printf '%s\n' "$SPAWN_LINES" \
+            | jq -r '.agent' 2>/dev/null | sort | uniq -c | sort -rn | head -6 \
+            | while read -r n a; do echo "    $n  $a"; done
+        echo "  Heavy? Check per-week cost with: just token-report"
     fi
 
     # ── intervention ledger (observe-only; meta-churn direction 0) ──
