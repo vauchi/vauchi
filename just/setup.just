@@ -726,6 +726,7 @@ session-end:
         rm -f ".claude/.session-reads"
         rm -f ".claude/.session-edits"
         rm -f ".claude/.session-reads-meta"
+        rm -f ".claude/.session-cd-noted"
     else
         echo "  No hook blocks recorded"
     fi
