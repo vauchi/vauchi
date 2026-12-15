@@ -6,8 +6,8 @@
 **Privacy-focused updatable contact cards via in-person exchange.**
 
 Exchange contact info with people you meet in person. Update your details
-anytime — everyone who has your card sees the changes. No accounts, no server
-that can read your data, no tracking.
+anytime — everyone who has your card sees the change in the app the next time
+it syncs. No accounts, no server that can read your data, no tracking.
 
 GitLab is canonical: [gitlab.com/vauchi](https://gitlab.com/vauchi) holds
 every repository, issue and merge request. Most public repositories have a
@@ -25,7 +25,8 @@ Traditional contact sharing has problems:
 Vauchi solves this:
 
 - **Exchange in person** — scan a QR code when you meet someone
-- **Always current** — update your card, everyone sees the change
+- **Always current** — update your card, and your contacts' apps show the
+  change at their next sync
 - **End-to-end encrypted** — only your contacts can read your info
 - **No accounts** — your device is your identity
 - **No data harvesting** — we can't read your contacts, even if we wanted to
@@ -68,7 +69,7 @@ numbers, or any content.
 | Repository | Description |
 |------------|-------------|
 | [core/](core/) | Core library (`vauchi-core`) + platform bindings (`vauchi-platform`) + C ABI (`vauchi-cabi`) |
-| [relay/](relay/) | WebSocket relay server for message routing |
+| [relay/](relay/) | Relay server: stores and forwards encrypted blobs |
 | [cli-display/](cli-display/) | Command-line interface |
 | [tui-display/](tui-display/) | Terminal user interface |
 | [macos/](macos/) | Native macOS app (SwiftUI) |
@@ -144,13 +145,29 @@ package bootstrap remain separate reviewed changes.
 
 ## Security
 
+Vauchi's own code has had no external security audit yet. Each security
+claim, with its status (shipped, partial or planned) and what backs it, is
+on the specification's
+[claims page](https://gitlab.com/vauchi/spec/-/blob/main/src/claims.md),
+which also lists what is not claimed.
+
 Vauchi uses:
 
 - **X3DH** key agreement (Signal protocol)
-- **Double Ratchet** for forward secrecy
 - **XChaCha20-Poly1305** for symmetric encryption
 - **Ed25519** for signatures
-- **RustCrypto** audited crates (`ed25519-dalek`, `sha2`, `hmac`, `hkdf`)
+- Established libraries (`ed25519-dalek`, `x25519-dalek`,
+  `chacha20poly1305`, `argon2`, `hkdf`); the published audits, where one
+  exists, examined older versions:
+  [Libraries and audits](https://vauchi.app/docs/developers/crypto#libraries-and-audits)
+
+Known limits today:
+
+- Forward secrecy is partial (claim S11); syncing between your own devices
+  has none.
+- One operator runs both relay hops.
+- Contacts stay in the app: Vauchi does not write to the phone's address
+  book. You can export them as a vCard file.
 
 All cryptographic operations are in `core/vauchi-core/src/crypto/`.
 
@@ -158,14 +175,17 @@ For security issues, see [SECURITY.md](SECURITY.md).
 
 ## Status
 
-**Pre-release** — Core functionality works, undergoing testing.
+**Pre-alpha** — no public release and no users yet.
 
-- [x] E2E encryption
+- [x] End-to-end encrypted cards
 - [x] Contact exchange (QR, audio proximity)
-- [x] Card updates with forward secrecy
-- [x] Multi-device sync
-- [x] Contact recovery
+- [x] Card updates reach contacts at their next sync
+- [ ] Multi-device sync — linked devices sync; a linked device does not yet
+  take over when the device that met a contact is lost
+- [ ] Recovery — backup and restore with a password work; recovery through
+  guardians is switched off, and moving to a new identity is planned
 - [x] Relay server (live at relay.vauchi.app)
+- [ ] The phone's address book follows a contact's changes
 - [ ] Public beta release
 - [ ] App store releases
 
