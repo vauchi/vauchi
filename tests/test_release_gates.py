@@ -666,9 +666,9 @@ servers:
         )
 
     def _completed_gates_result(
-        self, certification_evidence, *, checklist_counts=(0, 1, 0, 1)
+        self, certification_evidence, *, checklist_counts=(0, 1, 0, 1), **overrides
     ):
-        result = self.run_release_gates(
+        kwargs = dict(
             certification_evidence=certification_evidence,
             checklist_counts=checklist_counts,
             plan=plan_with_gates(
@@ -939,8 +939,8 @@ no private state leaked to Bob or relay: passed
 ADR-020 deterministic convergence: passed
 """,
         )
-
-        return result
+        kwargs.update(overrides)
+        return self.run_release_gates(**kwargs)
 
     def test_completed_rg7_accepts_distinct_host_and_operator(self) -> None:
         result = self._completed_gates_result(fresh_report())
@@ -3547,6 +3547,166 @@ android store submission: passed
         self.assertIn("recipients", recipe)
         self.assertIn("glab api", recipe)
         self.assertIn("jq -e", recipe)
+
+    def test_alpha_stage_scopes_rg1_rg8_rg12_rg14_to_android_and_ios_and_defers_rg11(self) -> None:
+        alpha_plan = plan_with_gates(
+            all_completed=True,
+            status_line="Alpha gates evaluated.",
+            ship_criteria=CHECKED_SHIP_CRITERIA,
+            extra_body="ADR-065 defines Protocol v2 finalization.\n\n**Release stage**: alpha",
+        ).replace("- [x] RG-11 —", "- RG-11 —")
+        result = self._completed_gates_result(
+            fresh_report(),
+            plan=alpha_plan,
+            windows_display_todo_count=3,
+            humble_release_zero_exit=1,
+            frontend_journey_evidence="""
+# Core user journey evidence
+
+android create card: passed
+android edit card: passed
+android exchange contact: passed
+android receive update: passed
+android ignore: passed
+ios create card: passed
+ios edit card: passed
+ios exchange contact: passed
+ios receive update: passed
+ios ignore: passed
+""",
+            ohttp_fail_closed_evidence="""
+# OHTTP fail-closed evidence
+
+supported production consumers: android, ios
+plaintext path: fails closed
+tls-only path: fails closed
+direct path: fails closed
+bootstrap path: fails closed
+reachability-probe path: fails closed
+no bypass: verified
+""",
+            accessibility_evidence="""
+# Native frontend accessibility acceptance
+
+android accessibility acceptance: passed
+ios accessibility acceptance: passed
+physical screen-reader walkthroughs: complete
+blocking accessibility defects: zero
+""",
+            production_distribution_evidence="""
+# Production distribution evidence
+
+core binding tag: v0.55.2
+android signing: passed
+android packaging: passed
+android installation: passed
+android distribution-channel acceptance: passed
+android store submission: passed
+ios signing: passed
+ios packaging: passed
+ios installation: passed
+ios distribution-channel acceptance: passed
+ios store submission: passed
+ios notarization: passed
+""",
+        )
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("RG-11 Humble UI gate deferred (alpha stage)", result.stdout)
+        self.assertIn("All hard gates passed!", result.stdout)
+
+    def test_alpha_stage_still_requires_both_android_and_ios_evidence(self) -> None:
+        alpha_plan = plan_with_gates(
+            all_completed=True,
+            status_line="Alpha gates evaluated.",
+            ship_criteria=CHECKED_SHIP_CRITERIA,
+            extra_body="ADR-065 defines Protocol v2 finalization.\n\n**Release stage**: alpha",
+        ).replace("- [x] RG-11 —", "- RG-11 —")
+        result = self._completed_gates_result(
+            fresh_report(),
+            plan=alpha_plan,
+            frontend_journey_evidence="""
+# Core user journey evidence
+
+android create card: passed
+android edit card: passed
+android exchange contact: passed
+android receive update: passed
+android ignore: passed
+""",
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("ios create card: passed evidence is missing", result.stdout)
+        self.assertNotIn("tui ignore: passed evidence is missing", result.stdout)
+
+    def test_beta_stage_requires_all_consumers_and_rg11(self) -> None:
+        beta_plan = plan_with_gates(
+            all_completed=True,
+            status_line="Beta gates evaluated.",
+            ship_criteria=CHECKED_SHIP_CRITERIA,
+            extra_body="ADR-065 defines Protocol v2 finalization.\n\n> **Release stage**: beta",
+        ).replace("- [x] RG-11 —", "- RG-11 —")
+        result = self._completed_gates_result(
+            fresh_report(),
+            plan=beta_plan,
+            windows_display_todo_count=3,
+            humble_release_zero_exit=1,
+            frontend_journey_evidence="""
+# Core user journey evidence
+
+android create card: passed
+android edit card: passed
+android exchange contact: passed
+android receive update: passed
+android ignore: passed
+ios create card: passed
+ios edit card: passed
+ios exchange contact: passed
+ios receive update: passed
+ios ignore: passed
+""",
+            ohttp_fail_closed_evidence="""
+# OHTTP fail-closed evidence
+
+supported production consumers: android, ios
+plaintext path: fails closed
+tls-only path: fails closed
+direct path: fails closed
+bootstrap path: fails closed
+reachability-probe path: fails closed
+no bypass: verified
+""",
+            accessibility_evidence="""
+# Native frontend accessibility acceptance
+
+android accessibility acceptance: passed
+ios accessibility acceptance: passed
+physical screen-reader walkthroughs: complete
+blocking accessibility defects: zero
+""",
+            production_distribution_evidence="""
+# Production distribution evidence
+
+core binding tag: v0.55.2
+android signing: passed
+android packaging: passed
+android installation: passed
+android distribution-channel acceptance: passed
+android store submission: passed
+ios signing: passed
+ios packaging: passed
+ios installation: passed
+ios distribution-channel acceptance: passed
+ios store submission: passed
+ios notarization: passed
+""",
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("1 HARD GATE(s) block release", result.stdout)
+        self.assertIn("tui ignore: passed evidence is missing", result.stdout)
+        self.assertIn("macos notarization: passed evidence is missing", result.stdout)
 
 
 if __name__ == "__main__":

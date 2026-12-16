@@ -693,6 +693,7 @@ release-gates:
         "cli",
         "tui",
     )
+    ALPHA_CONSUMERS = ("android", "ios")
     SUPPORTED_NATIVE_FRONTENDS = (
         "android",
         "ios",
@@ -701,6 +702,13 @@ release-gates:
         "linux-app/gtk-display",
         "linux-app/qt-display",
     )
+    ALPHA_NATIVE_FRONTENDS = ("android", "ios")
+
+    def consumers_for_stage(stage):
+        return ALPHA_CONSUMERS if stage == "alpha" else PRODUCTION_CONSUMERS
+
+    def native_frontends_for_stage(stage):
+        return ALPHA_NATIVE_FRONTENDS if stage == "alpha" else SUPPORTED_NATIVE_FRONTENDS
     FRONTEND_REPOS = (
         Path("android"),
         Path("ios"),
@@ -990,7 +998,7 @@ release-gates:
             )
         return failures
 
-    def accessibility_evidence_failures():
+    def accessibility_evidence_failures(stage="release"):
         if not ACCESSIBILITY_EVIDENCE.is_file():
             return [f"{ACCESSIBILITY_EVIDENCE.name} is missing"]
 
@@ -999,7 +1007,7 @@ release-gates:
         failures = []
         # A pass is required per supported native frontend — listing the
         # frontend names anywhere in the document is not evidence.
-        for frontend in SUPPORTED_NATIVE_FRONTENDS:
+        for frontend in native_frontends_for_stage(stage):
             phrase = f"{frontend} accessibility acceptance: passed"
             if phrase not in lowered:
                 failures.append(f"{phrase} evidence is missing")
@@ -1031,14 +1039,14 @@ release-gates:
                 failures.append(f"{label} is missing")
         return failures
 
-    def ohttp_fail_closed_failures():
+    def ohttp_fail_closed_failures(stage="release"):
         if not OHTTP_FAIL_CLOSED_EVIDENCE.is_file():
             return [f"{OHTTP_FAIL_CLOSED_EVIDENCE.name} is missing"]
 
         evidence_text = OHTTP_FAIL_CLOSED_EVIDENCE.read_text(errors="ignore")
         lowered = evidence_text.lower()
         failures = []
-        for consumer in PRODUCTION_CONSUMERS:
+        for consumer in consumers_for_stage(stage):
             if consumer not in lowered:
                 failures.append(f"{consumer} fail-closed evidence is missing")
 
@@ -1057,7 +1065,7 @@ release-gates:
                 failures.append(f"{label} is missing")
         return failures
 
-    def frontend_journey_failures():
+    def frontend_journey_failures(stage="release"):
         if not FRONTEND_JOURNEY_EVIDENCE.is_file():
             return [f"{FRONTEND_JOURNEY_EVIDENCE.name} is missing"]
 
@@ -1073,7 +1081,7 @@ release-gates:
             "receive update",
             "ignore",
         )
-        for consumer in PRODUCTION_CONSUMERS:
+        for consumer in consumers_for_stage(stage):
             for journey in journeys:
                 phrase = f"{consumer} {journey}: passed"
                 if phrase not in lowered:
@@ -1281,7 +1289,7 @@ release-gates:
                 failures.append(f"{label} is missing")
         return failures
 
-    def production_distribution_failures():
+    def production_distribution_failures(stage="release"):
         if not PRODUCTION_DISTRIBUTION_EVIDENCE.is_file():
             return [f"{PRODUCTION_DISTRIBUTION_EVIDENCE.name} is missing"]
 
@@ -1299,7 +1307,7 @@ release-gates:
             "installation",
             "distribution-channel acceptance",
         )
-        for consumer in PRODUCTION_CONSUMERS:
+        for consumer in consumers_for_stage(stage):
             for step in steps:
                 phrase = f"{consumer} {step}: passed"
                 if phrase not in lowered:
@@ -1308,7 +1316,8 @@ release-gates:
             phrase = f"{consumer} store submission: passed"
             if phrase not in lowered:
                 failures.append(f"{phrase} evidence is missing")
-        for consumer in ("ios", "macos"):
+        notarized_platforms = ("ios",) if stage == "alpha" else ("ios", "macos")
+        for consumer in notarized_platforms:
             phrase = f"{consumer} notarization: passed"
             if phrase not in lowered:
                 failures.append(f"{phrase} evidence is missing")
@@ -1447,13 +1456,18 @@ release-gates:
         )
         sys.exit(2)
 
+    stage = release_stage(text)
     hard = sorted(
         [
             (
                 match.group(2).upper(),
                 match.group(4).strip(),
                 match.group(1) is not None,
-                "",
+                (
+                    "deferred to beta stage"
+                    if (stage == "alpha" and match.group(2).upper() == "RG-11")
+                    else ""
+                ),
             )
             for match in gate_matches
         ],
@@ -1462,7 +1476,10 @@ release-gates:
 
     # --- Output ---
     done_hard = [h for h in hard if h[2]]
-    open_hard = [h for h in hard if not h[2]]
+    open_hard = [
+        h for h in hard
+        if not h[2] and not (stage == "alpha" and h[0] == "RG-11")
+    ]
     done_ship = [criterion for criterion in ship_criteria if criterion[2]]
     open_ship = [criterion for criterion in ship_criteria if not criterion[2]]
     frontend_journey_done = any(
@@ -1527,7 +1544,7 @@ release-gates:
         for gid, _name, done, _detail in hard
     )
     frontend_journey_failures = (
-        frontend_journey_failures() if frontend_journey_done else []
+        frontend_journey_failures(stage) if frontend_journey_done else []
     )
     local_two_user_failures = (
         local_two_user_failures() if local_two_user_done else []
@@ -1541,7 +1558,6 @@ release-gates:
     every_linked_device_failures = (
         every_linked_device_failures() if every_linked_device_done else []
     )
-    stage = release_stage(text)
     config_failures, config_deferrals = (
         release_config_report(stage) if rg7_done else ([], [])
     )
@@ -1549,7 +1565,7 @@ release-gates:
         service_boundary_privacy_failures() if privacy_done else []
     )
     ohttp_fail_closed_failures = (
-        ohttp_fail_closed_failures() if ohttp_fail_closed_done else []
+        ohttp_fail_closed_failures(stage) if ohttp_fail_closed_done else []
     )
     selectable_exchange_failures = (
         selectable_exchange_failures() if selectable_exchange_done else []
@@ -1561,11 +1577,18 @@ release-gates:
         user_data_convergence_failures() if user_data_convergence_done else []
     )
     production_distribution_failures = (
-        production_distribution_failures() if production_distribution_done else []
+        production_distribution_failures(stage) if production_distribution_done else []
     )
-    humble_ui_failures = humble_ui_failures() if humble_ui_done else []
+    humble_ui_deferrals = (
+        ["display-only shell gate across all frontends (SC-01) deferred until beta stage (#1658)"]
+        if stage == "alpha"
+        else []
+    )
+    humble_ui_failures = (
+        humble_ui_failures() if (humble_ui_done and stage != "alpha") else []
+    )
     accessibility_evidence_failures = (
-        accessibility_evidence_failures() if accessibility_done else []
+        accessibility_evidence_failures(stage) if accessibility_done else []
     )
     usability_evidence_failures = (
         usability_evidence_failures() if usability_done else []
@@ -1683,6 +1706,10 @@ release-gates:
             "      Owner decision 2026-09-08: one operator runs both hops "
             "until the first release (ADR-037 addendum 2026-09-08)."
         )
+    if humble_ui_deferrals:
+        print(f"\n  >>> RG-11 Humble UI gate deferred ({stage} stage) <<<")
+        for deferral in humble_ui_deferrals:
+            print(f"      - {deferral}")
     if service_boundary_privacy_failures:
         print("\n  >>> RG-6 service-boundary privacy evidence failure <<<")
         for failure in service_boundary_privacy_failures:
