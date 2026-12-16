@@ -186,8 +186,21 @@ class MrCreateRecipeTests(unittest.TestCase):
         self.assertEqual(request[request.index("--description") + 1],
                          '## Result\nUseful change.\n\nTools used: "Codex (OpenAI)", "Claude (Anthropic)"')
 
+    def test_creation_accepts_antigravity_and_gemini_google_credits(self) -> None:
+        self.git(self.repo, "commit", "--allow-empty", "-m", "docs: google tool contribution",
+                 "-m", 'Tools used: "Antigravity (Google)"')
+        description = self.ws / "description.md"
+        description.write_text("## Result\nUseful change.\n\n🤖 Generated with Gemini", encoding="utf-8")
+        result = self.create(str(description))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        request = self.requests()[0]
+        self.assertEqual(
+            request[request.index("--description") + 1],
+            '## Result\nUseful change.\n\nTools used: "Codex (OpenAI)", "Antigravity (Google)", "Gemini (Google)"',
+        )
+
     def test_invalid_tools_stop_before_push_or_creation(self) -> None:
-        for value in ['"Codex (Anthropic)"', '"Codex (OpenAI)", "Unknown (Provider)"', '',
+        for value in ['"Codex (Anthropic)"', '"Antigravity (Anthropic)"', '"Codex (OpenAI)", "Unknown (Provider)"', '',
                       '"Codex (OpenAI)" trailing text']:
             with self.subTest(value=value):
                 description = self.ws / "description.md"

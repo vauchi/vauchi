@@ -13,13 +13,16 @@ import sys
 
 TOOLS = {
     "Codex (OpenAI)", "Claude (Anthropic)", "Kimi (Moonshot AI)",
-    "Junie (JetBrains)", "GitLab CI (GitLab)",
+    "Junie (JetBrains)", "Antigravity (Google)", "Gemini (Google)",
+    "GitLab CI (GitLab)",
 }
 LEGACY = (
     (r"Claude(?: [^<>]*)? <noreply@anthropic\.com>", "Claude (Anthropic)"),
     (r"OpenAI Codex <noreply@openai\.com>", "Codex (OpenAI)"),
     (r"Kimi Code <noreply@kimi\.com>", "Kimi (Moonshot AI)"),
     (r"Junie <noreply@jetbrains\.com>", "Junie (JetBrains)"),
+    (r"Antigravity(?: [^<>]*)? <noreply@google\.com>", "Antigravity (Google)"),
+    (r"Gemini(?: [^<>]*)? <noreply@google\.com>", "Gemini (Google)"),
 )
 
 
@@ -41,7 +44,8 @@ def credits(text):
                 raise ValueError("Tools used: unsupported or empty tool/provider credit")
         elif fence is None and re.match(r"^(?:🤖\s*)?Generated with\b", stripped):
             for name, tool in (("Codex", "Codex (OpenAI)"), ("Claude", "Claude (Anthropic)"),
-                               ("Kimi", "Kimi (Moonshot AI)"), ("Junie", "Junie (JetBrains)")):
+                               ("Kimi", "Kimi (Moonshot AI)"), ("Junie", "Junie (JetBrains)"),
+                               ("Antigravity", "Antigravity (Google)"), ("Gemini", "Gemini (Google)")):
                 if re.search(r"\b" + name + r"\b", stripped, re.I):
                     declared.append(tool)
             if not declared:
