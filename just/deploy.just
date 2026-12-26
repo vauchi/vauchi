@@ -29,6 +29,11 @@ test-deploy-check:
 test-deploy-latest:
     python3 "{{justfile_directory()}}/tests/test_deploy_latest_recipe.py" "{{justfile_directory()}}/justfile"
 
+# Test the deploy-rollback recipe
+[group('tests')]
+test-deploy-rollback:
+    python3 "{{justfile_directory()}}/tests/test_deploy_rollback_recipe.py" "{{justfile_directory()}}/justfile"
+
 # Compare each digest-pinned base image with the tag it tracks.
 [group('deploy')]
 check-image-pins:
@@ -513,13 +518,131 @@ relay-logs:
     @echo "Use Grafana, GitLab deployment evidence, or Hety's reviewed operator shell."
     @exit 1
 
-# Rollback uses immutable GitLab deployment evidence and protected approval.
+# Mint a protected rollback pipeline pinned to a previous origin/main image.
+# Does not touch the production host directly: it resolves the target SHA and
+# its immutable registry digest, mints a _private/main pipeline, and prints the
+# manual kamal:rollback:<service>-production job URL requiring environment
+# approval.
 [group('deploy')]
-deploy-rollback service:
-    @echo "Local rollback of {{service}} is unavailable from the daily driver."
-    @echo "Use the protected GitLab environment and immutable image evidence."
-    @echo "Use Hety's reviewed operator shell only for break-glass recovery."
-    @exit 1
+deploy-rollback service sha="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SERVICE="{{service}}"
+    TARGET="{{sha}}"
+    case "$SERVICE" in
+        relay)       REPO="relay" ;;
+        ohttp-relay) REPO="ohttp-relay" ;;
+        *)
+            echo "Protected CI rollback is supported for: relay, ohttp-relay" >&2
+            echo "For $SERVICE, revert on main + just deploy-latest $SERVICE, or use Hety break-glass." >&2
+            exit 1
+            ;;
+    esac
+
+    REPO_DIR="{{justfile_directory()}}/$REPO"
+    git -C "$REPO_DIR" fetch origin main --quiet 2>/dev/null || true
+
+    if [[ -z "$TARGET" ]]; then
+        echo "Usage: just deploy-rollback $SERVICE <commit-sha>" >&2
+        echo "" >&2
+        echo "Recent origin/main commits for $REPO:" >&2
+        git -C "$REPO_DIR" log -n 10 --format='  %H %s' origin/main >&2
+        exit 1
+    fi
+
+    if ! SHA=$(git -C "$REPO_DIR" rev-parse --verify "${TARGET}^{commit}" 2>/dev/null); then
+        echo "ERROR: commit '$TARGET' not found in $REPO." >&2
+        exit 1
+    fi
+    if ! git -C "$REPO_DIR" merge-base --is-ancestor "$SHA" origin/main 2>/dev/null; then
+        echo "ERROR: $SHA is not an ancestor of origin/main in $REPO." >&2
+        exit 1
+    fi
+
+    if ! SHA_PIPELINES=$(glab api "projects/vauchi%2F${REPO}/pipelines?sha=${SHA}&ref=main&per_page=100" 2>/dev/null); then
+        echo "ERROR: glab could not list $REPO pipelines for ${SHA:0:8} (${SHA_PIPELINES:-no response})." >&2
+        exit 1
+    fi
+    UNFINISHED=$(jq -r 'if type == "array" then .[] else error("not a list") end
+        | select(.status | IN("created", "waiting_for_resource", "preparing", "pending", "running", "scheduled"))
+        | "  \(.status): \(.web_url)"' <<<"$SHA_PIPELINES") || {
+        echo "ERROR: glab could not list $REPO pipelines for ${SHA:0:8} (${SHA_PIPELINES})." >&2
+        exit 1
+    }
+    if [[ -n "$UNFINISHED" ]]; then
+        echo "ERROR: ${SHA:0:8} is still building; it will re-push :${SHA:0:8} and the rollback would be refused:" >&2
+        echo "$UNFINISHED" >&2
+        exit 1
+    fi
+
+    RID=$(glab api "projects/vauchi%2F${REPO}/registry/repositories" 2>/dev/null | jq -r --arg p "vauchi/${REPO}" '.[] | select(.path==$p) | .id' | head -1 || true)
+    if [[ -z "$RID" ]]; then
+        echo "ERROR: no registry repository found for vauchi/$REPO." >&2
+        exit 1
+    fi
+
+    SHA_DIGEST=$(glab api "projects/vauchi%2F${REPO}/registry/repositories/${RID}/tags/${SHA}" 2>/dev/null | jq -r '.digest // empty' || true)
+    if [[ -z "$SHA_DIGEST" ]]; then
+        echo "ERROR: no registry image for ${REPO}:${SHA}." >&2
+        echo "       Pick an older origin/main commit whose tag still exists in the registry." >&2
+        exit 1
+    fi
+    echo "rollback target: $REPO ${SHA:0:8} (${SHA_DIGEST:0:19}...)"
+
+    DEPLOY_IMAGE="registry.gitlab.com/vauchi/${REPO}:${SHA}"
+    echo "minting SHA-pinned _private main rollback pipeline..."
+    PIPE_REQUEST=$(jq -n \
+        --arg service "$SERVICE" \
+        --arg deploy_image "$DEPLOY_IMAGE" \
+        --arg deploy_image_digest "$SHA_DIGEST" \
+        '{ref: "main", variables: [
+            {key: "DEPLOY_SERVICE", value: "rollback"},
+            {key: "ROLLBACK_SERVICE", value: $service},
+            {key: "DEPLOY_IMAGE", value: $deploy_image},
+            {key: "DEPLOY_IMAGE_DIGEST", value: $deploy_image_digest}
+        ]}')
+    PIPE=$(glab api -X POST "projects/vauchi%2Fprivate/pipeline" \
+        -H "Content-Type: application/json" \
+        --input - <<< "$PIPE_REQUEST" | jq -er '.id')
+
+    PIPE_VARIABLES=$(glab api "projects/vauchi%2Fprivate/pipelines/${PIPE}/variables")
+    CREATED_DEPLOY_SERVICE=$(jq -r '.[] | select(.key=="DEPLOY_SERVICE") | .value' <<< "$PIPE_VARIABLES")
+    CREATED_ROLLBACK_SERVICE=$(jq -r '.[] | select(.key=="ROLLBACK_SERVICE") | .value' <<< "$PIPE_VARIABLES")
+    CREATED_IMAGE=$(jq -r '.[] | select(.key=="DEPLOY_IMAGE") | .value' <<< "$PIPE_VARIABLES")
+    CREATED_DIGEST=$(jq -r '.[] | select(.key=="DEPLOY_IMAGE_DIGEST") | .value' <<< "$PIPE_VARIABLES")
+    if [[ "$CREATED_DEPLOY_SERVICE" != "rollback" \
+        || "$CREATED_ROLLBACK_SERVICE" != "$SERVICE" \
+        || "$CREATED_IMAGE" != "$DEPLOY_IMAGE" \
+        || "$CREATED_DIGEST" != "$SHA_DIGEST" ]]; then
+        echo "ERROR: pipeline did not retain the requested rollback variables." >&2
+        echo "       Inspect: https://gitlab.com/vauchi/private/-/pipelines/${PIPE}" >&2
+        exit 1
+    fi
+    echo "pipeline:        rollback service, SHA-pinned image and digest verified"
+
+    JOB_URL=""
+    for _ in 1 2 3 4 5 6; do
+        JOB_URL=$(glab api "projects/vauchi%2Fprivate/pipelines/${PIPE}/jobs?per_page=100" 2>/dev/null \
+            | jq -r --arg n "kamal:rollback:${SERVICE}-production" '.[] | select(.name==$n) | .web_url' | head -1)
+        [[ -n "$JOB_URL" ]] && break
+        sleep 5
+    done
+
+    if [[ -z "$JOB_URL" ]]; then
+        echo "Pipeline created but kamal:rollback:${SERVICE}-production job not visible yet:"
+        echo "  https://gitlab.com/vauchi/private/-/pipelines/${PIPE}"
+        exit 1
+    fi
+    echo ""
+    echo "Press play here — this button rolls $SERVICE back to ${DEPLOY_IMAGE}"
+    echo "(pinned to ${SHA_DIGEST}; the job refuses non-main commits or re-pushed tags):"
+    echo "  $JOB_URL"
+    echo ""
+    echo "Playing creates a deployment that waits for APPROVAL"
+    echo "(protected environment ${SERVICE}-prod) — approve it on the"
+    echo "job page or under Operate > Environments, or it stays blocked."
+    echo "Afterwards verify with: just deploy-check"
+    echo "To roll forward again:  just deploy-latest $SERVICE"
 
 # ═══════════════════════════════════════════════════════════════════
 # MAIL DEPLOYMENT
