@@ -24,7 +24,7 @@ just help                 # List all recipes
 
 ## Non-Negotiables
 
-- **Principles & Vocabulary**: Align with [docs/src/about/principles.md](docs/src/about/principles.md) and canonical terms in `_private/docs/CONTEXT.md`.
+- **Principles, Strategy & Vocabulary**: Align with [docs/src/about/principles.md](docs/src/about/principles.md), `_private/strategy/strategy.md` (product/comms rules, explicit non-goals, current gaps), and canonical terms in `_private/docs/CONTEXT.md`.
 - **Visibility Boundary**: `docs/` is the public mdBook site (`docs.vauchi.app`). Never write plans, designs, investigations, audits, or ADRs to `docs/` — put them in `_private/docs/`.
 - **Git & Protected `main`**: Never work directly on `main`, never force-push `main`, never use `--no-verify` or weaken tests to pass a check. Branch with `just git branch <name> [repos]`. Parallel sessions use workspace slots (`just slot status`), not git worktrees.
 - **TDD & Specs**: Write a failing test first, implement minimally, then refactor. Test public API behavior (not private internals), keep production and test code separate, and trace behavioral tests to `features/*.feature`. See `.claude/docs/test-quality-rules.md`.
@@ -40,7 +40,7 @@ just help                 # List all recipes
 
 Domain and tooling skills live in `.agents/skills/` (shared with `.claude/skills` and `.kimi-code/skills`):
 
-- **Code & Quality**: `rust-patterns`, `tdd-workflow`, `security-audit`, `security-scan`
+- **Code & Quality**: `rust-patterns`, `tdd-workflow`, `security-audit`, `security-scan`, `strategy-check`
 - **Workspace & CI**: `repo-map`, `dependency-map`, `just-recipes`, `platform-bindings`, `ci-pipeline`, `ci-fix`
 - **Device & E2E Testing**: `device-testing`, `android-device-automation`, `ios-device-automation`, `linux-e2e-testing`
 
