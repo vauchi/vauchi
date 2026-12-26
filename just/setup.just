@@ -26,7 +26,7 @@ check-prerequisites:
 
 # Clone all repos and set up workspace (run first after cloning meta-repo)
 [group('setup')]
-setup: check-prerequisites clone-repos && install-hooks install-mdplan setup-path-overrides
+setup: check-prerequisites clone-repos && install-hooks setup-path-overrides
     mkdir -p tmp cache
     # themes/generated/ is gitignored; without it core bundles an empty
     # theme catalogue (private#879).
@@ -522,20 +522,6 @@ session-end:
     SE_TMP=$(mktemp -d)
     trap 'rm -rf "$SE_TMP"' EXIT
 
-    # VGT05: claim-format check (warn-only at session end; _private CI
-    # enforces). Page: _private/docs/lint-errors/vgt05-work-board-claims.md
-    if [[ -x scripts/scripts/check-work-board.sh ]]; then
-        scripts/scripts/check-work-board.sh || \
-            echo "  WARN: work-board claim format issues (see above)"
-    fi
-
-    # VHC01: AI-harness config parity (warn at session-end; root CI enforces).
-    # Page: _private/docs/lint-errors/vhc01-harness-parity.md
-    if [[ -x scripts/scripts/check-harness-parity.sh ]]; then
-        scripts/scripts/check-harness-parity.sh . || \
-            echo "  WARN: harness config parity issues (see above)"
-    fi
-
     # VIC01: shared .idea config hygiene (warn at session-end; root CI enforces).
     # Page: _private/docs/lint-errors/vic01-idea-config-hygiene.md
     if [[ -x scripts/scripts/check-idea-config.sh ]]; then
@@ -651,112 +637,18 @@ session-end:
     echo ""
     echo "── hook errors this session ──"
     SESSION_LOG=".claude/.session-errors"
-    # Read before the block below deletes the log; printed further down.
-    # Each line is parsed as JSON, so spacing does not matter, a malformed
-    # line is skipped, and a phrase inside another entry is not a spawn.
-    SPAWN_AGENTS=$(jq -rR 'fromjson? | select(type == "object" and .category == "subagent-spawn")
-        | (.agent // "unknown") | tostring | gsub("[\r\n]"; " ")' "$SESSION_LOG" 2>/dev/null || true)
     if [[ -f "$SESSION_LOG" && -s "$SESSION_LOG" ]]; then
         TOTAL=$(wc -l < "$SESSION_LOG" | tr -d ' ')
         echo "  $TOTAL hook block(s) recorded:"
-
-        # Summarize by category. `jq -R 'fromjson?'` skips malformed lines
-        # silently so one bad entry can't kill the whole pipeline under
-        # `set -euo pipefail` and leave the log uncleared next session.
-        # `|| true` on each sub-pipeline guards the same failure path.
         (jq -rR 'fromjson? | .category' "$SESSION_LOG" 2>/dev/null \
             | sort | uniq -c | sort -rn \
             | while read -r count cat; do echo "    $count × $cat"; done) || true
-
-        # Append to durable ledger (one JSONL file, append-only).
-        # Malformed lines are appended verbatim — the ledger is for forensics,
-        # not programmatic reads.
-        LEDGER="_private/docs/reference/error-ledger.jsonl"
-        if [[ -d "_private/docs/reference" ]]; then
-            cat "$SESSION_LOG" >> "$LEDGER"
-            echo "  → appended to $LEDGER"
-        fi
-
-        # Check for emerging patterns (3+ same category = system problem).
-        # The ledger is append-only — cumulative counts grow forever, so a
-        # bare "14071 occurrences" tells you nothing about whether the hook
-        # is working. Cross-reference each category against installed hooks
-        # and add today's count: trajectory > tally. Categories without a
-        # hook still get the "consider a hook fix" warning.
-        if [[ -f "$LEDGER" ]]; then
-            echo ""
-            echo "── pattern detection (all sessions) ──"
-
-            # Category → hook filename. Empty means no hook is installed
-            # for that pattern yet (the 3-strike warning still fires).
-            _hook_for_category() {
-                case "$1" in
-                    excessive-reread) echo "pretool-read-cap.sh" ;;
-                    excessive-reedit) echo "pretool-edit-cap.sh" ;;
-                    wrong-tool)       echo "check-bash-grep.sh" ;;
-                    cwd-drift|cwd-drift-autofix) echo "check-cd-git.sh" ;;
-                    markdownlint)     echo "post-edit.sh" ;;
-                    read-nudge)       echo "pre-read-nudge.sh" ;;
-                    raw-cargo|raw-glab|raw-mv-archive) echo "check-use-just.sh" ;;
-                    *) echo "" ;;
-                esac
-            }
-
-            PATTERNS=$(jq -rR 'fromjson? | select(.category != null) | .category' "$LEDGER" 2>/dev/null \
-                | sort | uniq -c | sort -rn | head -5 || true)
-            echo "$PATTERNS" | while read -r count cat; do
-                if [[ -z "$count" || -z "$cat" ]]; then continue; fi
-                today=0
-                if [[ -f "$SESSION_LOG" ]]; then
-                    today=$(jq -rR --arg c "$cat" \
-                        'fromjson? | select(.category == $c) | 1' \
-                        "$SESSION_LOG" 2>/dev/null | wc -l | tr -d ' ')
-                fi
-                hook=$(_hook_for_category "$cat")
-                if [[ -n "$hook" && -f ".claude/hooks/$hook" ]]; then
-                    echo "  • $cat ($count cumulative, $today today) — hook active: $hook"
-                elif [[ "$count" -ge 3 ]] 2>/dev/null; then
-                    echo "  ⚠ $cat ($count cumulative, $today today) — consider a hook fix (3-strike rule)"
-                else
-                    echo "    $cat ($count cumulative, $today today)"
-                fi
-            done
-        fi
-
-        # Clear session logs — must always run so a malformed line in one
-        # session doesn't lock the log forever.
         rm -f "$SESSION_LOG"
-        rm -f ".claude/.session-reads"
-        rm -f ".claude/.session-edits"
-        rm -f ".claude/.session-reads-meta"
-        rm -f ".claude/.session-cd-noted"
     else
         echo "  No hook blocks recorded"
     fi
 
-    # ── Work board claim check ──
-    # Only `- [ ]` / `- [x]` items count as claims. Prose like
-    # "(none — ...)" inside the In Progress section is a status comment
-    # written by maintainers and must NOT be reported as an active claim.
-    echo ""
-    echo "── work board claims ──"
-    BOARD="_private/docs/work-board.md"
-    if [[ -f "$BOARD" ]]; then
-        IN_PROGRESS=$(sed -n '/^## In Progress$/,/^## /p' "$BOARD" \
-            | grep -E '^- \[[ x]\]' || true)
-        if [[ -n "$IN_PROGRESS" ]]; then
-            echo "  Items still In Progress on the board:"
-            echo "$IN_PROGRESS" | while IFS= read -r line; do
-                echo "    $line"
-            done
-            echo "  → Release or move them before ending session"
-        else
-            echo "  No In Progress items on the legacy board"
-        fi
-    fi
-
-    # ADR-073 claims live on GitLab issue/<N> branches, not the board above,
-    # which reported "No active claims" while claims were still held (#415).
+    # ADR-073 claims live on GitLab issue/<N> branches.
     # A claim may outlive a session (MR in review), so this warns, not blocks.
     echo ""
     echo "── issue claims held by this session ──"
@@ -769,48 +661,6 @@ session-end:
         fi
     else
         echo "  WARN: could not query GitLab claims"
-    fi
-
-    # ── Doc staleness check ──
-    echo ""
-    echo "── doc staleness check ──"
-    SESSION_HEADS=".claude/.session-heads"
-    if [[ -f "$SESSION_HEADS" ]]; then
-        CHANGED_REPOS=""
-        while IFS=' ' read -r label old_head; do
-            [[ "$label" == "root" ]] && dir="." || dir="$label"
-            [[ -d "$dir/.git" ]] || continue
-            new_head=$(git -C "$dir" rev-parse HEAD 2>/dev/null || echo "unknown")
-            if [[ "$old_head" != "$new_head" ]]; then
-                CHANGED_REPOS="$CHANGED_REPOS $label"
-            fi
-        done < "$SESSION_HEADS"
-
-        if [[ -n "$CHANGED_REPOS" ]]; then
-            echo "  Changed repos:$CHANGED_REPOS"
-            MATCHES=""
-            for repo in $CHANGED_REPOS; do
-                [[ "$repo" == "root" || "$repo" == "_private" ]] && continue
-                while IFS= read -r f; do
-                    MATCHES="$MATCHES  $f (references $repo/)\n"
-                done < <(grep -rl "${repo}/" \
-                    _private/docs/backlog/*/README.md \
-                    _private/docs/problems/*/README.md \
-                    _private/docs/planning/todo/*.md 2>/dev/null \
-                    | grep -v '/done/' \
-                    | head -5)
-            done
-            if [[ -n "$MATCHES" ]]; then
-                echo "  Docs referencing changed repos — review for staleness:"
-                printf '%b' "$MATCHES" | head -10
-            else
-                echo "  No matching docs found"
-            fi
-        else
-            echo "  No repos changed this session"
-        fi
-    else
-        echo "  (no session heads — run session-init first)"
     fi
 
     # ── Disk pressure ──
@@ -829,42 +679,6 @@ session-end:
         echo "    reclaims stale Rust build caches in this slot (dry-run first)"
     else
         echo "  ${USE_PCT}% used (OK)"
-    fi
-
-    # ── Backlog review ──
-    # Advisory count of backlog items. Staleness is checked by drift detection.
-    echo ""
-    echo "── backlog ──"
-    BACKLOG_COUNT=$(find _private/docs/backlog -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
-    echo "  $BACKLOG_COUNT problem records in backlog"
-
-    # ── Intake backlog ──
-    # CLAUDE.md alert threshold: 5+ problems in intake. Advisory, not an
-    # ERRORS gate — gating session exit on triage debt would only train
-    # ignoring the gate. Matches table (| **Status** | intake |), heading
-    # (## Status: intake), and bold-colon (**Status**: intake) forms.
-    echo ""
-    echo "── intake backlog ──"
-    INTAKE_COUNT=$( (grep -liE '^(\| *)?(#+ *)?(\*\*)?status(\*\*)? *[|:] *`?intake' \
-        _private/docs/problems/*/README.md 2>/dev/null || true) | wc -l | tr -d ' ')
-    if [[ "$INTAKE_COUNT" -ge 5 ]]; then
-        echo "  $INTAKE_COUNT problem records in intake (alert threshold: 5)"
-        echo "  → triage into a lifecycle phase, defer, or reject"
-    else
-        echo "  OK ($INTAKE_COUNT in intake)"
-    fi
-
-    # ── Work board size ──
-    # Advisory. 1200-line threshold calibrated to the 941-line live floor
-    # measured 2026-06-11 after the first Done-section archive pass.
-    echo ""
-    echo "── work board size ──"
-    BOARD_LINES=$(wc -l < "$BOARD" 2>/dev/null || echo 0)
-    if [[ "$BOARD_LINES" -gt 1200 ]]; then
-        echo "  work-board.md: ${BOARD_LINES} lines (>1200)"
-        echo "  → archive old '## Done' entries to work-board-archive.md"
-    else
-        echo "  OK (${BOARD_LINES} lines)"
     fi
 
     # ── Claude config layout ──
@@ -889,10 +703,7 @@ session-end:
         ERRORS=1
     fi
 
-    # ── CLAUDE.md ↔ .claude/docs consistency ──
-    # Replaces the retired root-repo CI job lint:claude-md: root CI
-    # checkouts no longer contain .claude (it lives in _private), so
-    # the workspace — the only place both sides exist — runs the check.
+    # ── AGENTS.md ↔ .claude/docs consistency ──
     echo ""
     echo "── claude-md references ──"
     if CMD_OUT=$(./scripts/scripts/check-claude-md.sh 2>&1); then
@@ -900,46 +711,6 @@ session-end:
     else
         echo "$CMD_OUT" | sed 's/^/  /' | head -20
         ERRORS=1
-    fi
-
-    # ── subagent-spawn signal (observe-only, never an error) ──
-    # Subagent tokens are the top cost driver yet invisible per session
-    # (log-subagent-spawn.sh tallies them). Surface the count so a heavy
-    # session is noticed live; weekly cost trend is `just token-report`.
-    # The agents were read before the hook-errors block deleted the log.
-    # awk keeps the top six and reads to the end, so no stage of the pipe
-    # is cut off early (SIGPIPE under pipefail); `|| true` keeps the report
-    # from ever stopping session-end.
-    if [[ -n "$SPAWN_AGENTS" ]]; then
-        SPAWNS=$(printf '%s\n' "$SPAWN_AGENTS" | wc -l | tr -d ' ')
-        echo ""
-        echo "── subagent spawns this session: $SPAWNS ──"
-        printf '%s\n' "$SPAWN_AGENTS" | sort | uniq -c | sort -rn \
-            | awk 'NR <= 6 { n = $1; sub(/^ *[0-9]+ /, ""); print "    " n "  " $0 }' || true
-        echo "  Heavy? Check per-week cost with: just token-report"
-    fi
-
-    # ── intervention ledger (observe-only; meta-churn direction 0) ──
-    # Evidence base ranking the 2026-07-21 audit records:
-    # _private/docs/backlog/2026-07-21-process-meta-churn-ratio.md
-    IL="_private/docs/intervention-ledger.md"
-    if [[ -f "$IL" ]]; then
-        # macOS vs GNU date: probe the BSD form first (BSD date silently
-        # misreads -d as a DST flag instead of erroring).
-        if date -v-7d >/dev/null 2>&1; then
-            WEEK_AGO=$(date -v-7d +%F)
-        else
-            WEEK_AGO=$(date -d '7 days ago' +%F) # portable-shell-ok: GNU branch of a probed BSD/GNU switch
-        fi
-        N7=$(awk -v w="$WEEK_AGO" '/^- 20[0-9][0-9]-/{if ($2 >= w) n++} END{print n+0}' "$IL")
-        echo ""
-        echo "── intervention ledger: $N7 entries in last 7 days ──"
-        echo "  Maintainer interruptions beyond normal feature work this"
-        echo "  session? Append one line each, no quotes needed:"
-        echo "    just ledger <fanout|vet|gate|infra|handback|other>"
-        echo "         <lt5m|5-30m|gt30m> <authoring|retry|review|wait>"
-        echo "         <prevented-defect|mechanical|false-positive>"
-        echo "         <unverified-claim|stale-state|consequence|style> [note...]"
     fi
 
     # ── linked worktrees: slots replaced them, and work in one is invisible
@@ -963,20 +734,6 @@ session-end:
         done <<< "$STRAY_WORKTREES"
     fi
 
-    # ── workflow accuracy: the four numbers behind the 2026-07-21 record ──
-    # (problems/2026-07-21-process-meta-churn-ratio). Observe-only here;
-    # the WIP ratchet and evidence gates enforce in check-problem-records.
-    if [[ -x scripts/scripts/workflow-accuracy-metrics.sh ]]; then
-        echo ""
-        scripts/scripts/workflow-accuracy-metrics.sh --days 30 || \
-            echo "  WARN: workflow-accuracy metrics failed (see above)"
-    fi
-    # ── the cost beside the four numbers (vauchi/private#1198) ──
-    if [[ -f scripts/scripts/token-report.py ]]; then
-        python3 scripts/scripts/token-report.py brief 2>/dev/null || \
-            echo "  cost per commit (k-units): n/a (token-report failed)"
-    fi
-
     echo ""
     if [[ "$ERRORS" -gt 0 ]]; then
         echo "── Session end: ISSUES FOUND ──"
@@ -990,115 +747,6 @@ session-end:
         slot_release .
         echo "── Session end: all clear ──"
     fi
-
-# Append one line to the maintainer intervention ledger
-# (_private/docs/intervention-ledger.md) — the evidence base for
-# _private/docs/backlog/2026-07-21-process-meta-churn-ratio.md
-# (direction 0). Note words need no quotes:
-#   just ledger vet 5-30m retry mechanical exemption resync flapped
-[group('setup')]
-[script]
-[positional-arguments]
-ledger area bucket kind outcome defect_class *note:
-    set -euo pipefail
-    # Arguments arrive as "$@", never pasted into this source: a note with
-    # backticks or a quote ran as shell or ended the string (#679).
-    AREA="$1" BUCKET="$2" KIND="$3" OUTCOME="$4" DEFECT_CLASS="$5"
-    shift 5
-    NOTE="$*"
-    LEDGER="_private/docs/intervention-ledger.md"
-    case "$AREA" in fanout|vet|gate|infra|handback|other) ;; *)
-        echo "area must be: fanout|vet|gate|infra|handback|other"; exit 1 ;; esac
-    case "$BUCKET" in lt5m|5-30m|gt30m) ;; *)
-        echo "bucket must be: lt5m|5-30m|gt30m"; exit 1 ;; esac
-    case "$KIND" in authoring|retry|review|wait) ;; *)
-        echo "kind must be: authoring|retry|review|wait"; exit 1 ;; esac
-    case "$OUTCOME" in prevented-defect|mechanical|false-positive) ;; *)
-        echo "outcome must be: prevented-defect|mechanical|false-positive"
-        exit 1 ;; esac
-    # Recorded at capture time on purpose. The first four-week window was
-    # classified afterwards by reading truncated free-text notes, and that
-    # guess carried the direction-0 conclusion with nobody checking it.
-    case "$DEFECT_CLASS" in \
-        unverified-claim|stale-state|consequence|style) ;; *)
-        echo "defect-class must be: unverified-claim|stale-state|consequence|style"
-        exit 1 ;; esac
-    if [[ ! -f "$LEDGER" ]]; then
-        echo "missing $LEDGER — merge the _private ledger MR first"
-        exit 1
-    fi
-    LINE="- $(date +%F) | $AREA | $BUCKET | $KIND"
-    LINE="$LINE | $OUTCOME | \`$DEFECT_CLASS\`"
-    if [[ -n "$NOTE" ]]; then
-        LINE="$LINE | $NOTE"
-    fi
-    # The gate is _private/scripts/markdownlint-rule-line-length.js, not MD013
-    # (which is set to 999 here — checking only that would have been wrong).
-    # The custom rule caps a line at 80 but exempts backtick spans entirely,
-    # which is why defect-class is emitted as code: it costs the note budget
-    # nothing. Measure the line the way the rule does, with the span removed.
-    MEASURED="${LINE/\`$DEFECT_CLASS\`/}"
-    if [[ "${#MEASURED}" -gt 80 ]]; then
-        echo "entry is ${#MEASURED} chars excluding backticks (>80) — shorten the note"
-        exit 1
-    fi
-    # MD022/MD032: first entry needs a blank line after "## Entries"
-    # (formatters strip a pre-seeded trailing blank, so ensure it here).
-    if [[ "$(tail -n 1 "$LEDGER")" == "## Entries" ]]; then
-        printf '\n' >> "$LEDGER"
-    fi
-    printf '%s\n' "$LINE" >> "$LEDGER"
-    echo "appended: $LINE"
-    echo "commit it with the session's _private doc updates"
-
-# Generate a draft PreToolUse hook from observed patterns in
-# .claude/.session-errors. Use after session-end flags a category
-# under the 3-strike rule.
-[group('setup')]
-gen-hook-from-pattern category="" force="":
-    @bash scripts/scripts/gen-hook-from-pattern.sh {{category}} {{force}}
-
-# Weekly Claude Code cost-vs-output report: joins session-transcript token
-# usage (incl. subagents) with git commits/lines to show cost-per-commit and
-# subagent% trend. Answers "more tokens for fewer results?" empirically.
-# Optional args: <workspace_root> <project_match> (both auto-detected).
-[group('setup')]
-[positional-arguments]
-token-report *args:
-    @python3 scripts/scripts/token-report.py "$@"
-
-# Run the token-report script tests
-[group('tests')]
-token-report-test scripts_root="scripts":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    tests=("{{ scripts_root }}"/scripts/tests/token-report-*.test.py)
-    if [[ ! -e "${tests[0]}" ]]; then
-        echo "ERROR: no token-report tests under {{ scripts_root }}/scripts/tests" >&2
-        exit 1
-    fi
-    for test_file in "${tests[@]}"; do
-        python3 "$test_file"
-    done
-
-# Run the session-efficiency analyzer tests
-[group('tests')]
-session-efficiency-test private_root="_private":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    tests=("{{ private_root }}"/scripts/tests/session-efficiency-*.test.py)
-    if [[ ! -e "${tests[0]}" ]]; then
-        echo "ERROR: no session-efficiency tests under {{ private_root }}/scripts/tests" >&2
-        exit 1
-    fi
-    for test_file in "${tests[@]}"; do
-        python3 "$test_file"
-    done
-
-# Report agent session efficiency from session logs
-[group('reports')]
-session-efficiency-report private_root="_private":
-    @python3 "{{ private_root }}/scripts/session_efficiency_analyzer.py"
 
 # Report hooks present in one agent harness's hook dir but not the other
 # (.claude/hooks vs .kimi-code/hooks). Catches a guardrail added to one
@@ -1458,29 +1106,6 @@ clone-repos:
     done
     exit "$FAILED"
 
-# Install markdown-plan CLI tool
-[private]
-[script]
-install-mdplan:
-    set -e
-    if command -v mdplan &>/dev/null; then
-        echo "  mdplan (already installed)"
-    else
-        echo "  Installing mdplan..."
-        if command -v pipx &>/dev/null; then
-            pipx install ./utils/markdown-plan/python
-        elif command -v uv &>/dev/null; then
-            uv tool install ./utils/markdown-plan/python
-        elif command -v pip3 &>/dev/null; then
-            pip3 install --user ./utils/markdown-plan/python
-        elif command -v pip &>/dev/null; then
-            pip install --user ./utils/markdown-plan/python
-        else
-            echo "Error: pipx/uv/pip3/pip not found. Install with: brew install pipx" >&2
-            exit 1
-        fi
-    fi
-
 # Clean all build artifacts
 [group('setup')]
 [confirm('This will remove all build artifacts, node_modules, and caches. Continue?')]
@@ -1609,26 +1234,8 @@ shell-lint *files:
 
     if [[ "$ERRORS" -gt 0 ]]; then
         echo ""
-        echo "Shell lint found issues. See .claude/rules/portable-shell.md"
+        echo "Shell lint found issues."
         exit 1
     fi
     echo ""
     echo "All shell scripts portable ✓"
-
-# The four workflow-accuracy numbers session-end prints (ledger entries
-# per 100 commits, stale active share, fix/feat ratio, already-fixed
-# closures). Evidence base: problems/2026-07-21-process-meta-churn-ratio.
-#   just workflow-metrics            # last 30 days
-#   just workflow-metrics --days 90
-[group('setup')]
-workflow-metrics *args:
-    scripts/scripts/workflow-accuracy-metrics.sh {{ args }}
-
-# When each skill and just recipe was last used in this workspace, from the
-# hook event log; never-used names first (vauchi/private#1198).
-#   just last-used
-#   just last-used --log ../vauchi-1/.claude/.session-errors   # another slot too
-[group('setup')]
-[positional-arguments]
-last-used *args:
-    @python3 scripts/scripts/last-used.py "$@"

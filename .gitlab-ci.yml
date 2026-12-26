@@ -108,8 +108,6 @@ test:release-gates:
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_android_project_metadata.py
     - python3 -m unittest tests/test_mr_ready_queue_trains.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_create_repo_recipe.py
-    - JUST_UNSTABLE=1 python3 -m unittest tests/test_ledger_recipe.py
-    - JUST_UNSTABLE=1 python3 -m unittest tests/test_plan_validate_recipe.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_disk_clean_recipe.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_git_main_wip_recipe.py
     - JUST_UNSTABLE=1 python3 -m unittest tests/test_git_push_all_recipe.py
@@ -169,10 +167,6 @@ test:release-gates:
 # here: the check-stale-ci-pin.sh at the pinned ref reads every tag-shaped
 # string in this file as a pin, so a named tag fails VSP01 once eight newer
 # tags exist (seen 2026-09-30 when ci-templates-v2026.09.30 was cut).
-# VHC01 harness-parity is deliberately NOT run here: .codex/.kimi-code/.junie
-# are symlinks into the _private repo, which this public checkout never clones,
-# so `find -L -type l` would see broken links and false-fail. VHC01 stays a
-# `just session-end` gate (where _private is present).
 lint:dx-gates:
   stage: lint
   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.21

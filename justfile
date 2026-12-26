@@ -1576,60 +1576,6 @@ docs:
 install-hooks:
     bash scripts/install-hooks.sh
 
-# Usage: just socratic-review [repo] [codex|kimi|both]
-#   just socratic-review core           # both reviewers
-#   just socratic-review private kimi   # one reviewer (the repo name, not its path)
-#
-# Codex and Kimi interrogate `origin/main...HEAD` and return questions
-# only — no patches, no verdict. Provider diversity is the point: a
-# Claude session reviewing its own diff with Claude agrees with itself.
-# Advisory, not a gate.
-#
-# Socratic review of the current branch by Codex + Kimi (advisory)
-[group('tools')]
-[no-cd]
-[script]
-socratic-review repo='' reviewer='both':
-    set -euo pipefail
-    source scripts/scripts/resolve-repo.sh
-    dir=$(repo_dir "{{repo}}")
-    bash scripts/scripts/socratic-review.sh "$dir" "{{reviewer}}"
-
-# Usage: just agent-team tier [repo]
-#        just agent-team route [repo]
-#        just agent-team review|redteam [repo] [auto|codex|kimi|claude[,..]]
-#        just agent-team consult <file> [auto|codex|kimi|claude[,..]]
-#        just agent-team outcome <run-id> <provider> F<n> <confirmed|refuted|duplicate|unactionable> [note...]
-#        just agent-team score
-#
-# `tier` rates the branch from its changed paths and names who writes and
-# which critics it needs. `route` adds the level (0 to 3) and the model and
-# effort each critic would run at; for ordinary code it asks Jev (TypeSafe)
-# seven yes/no questions about the diff when a key file exists, and code
-# turns the answers into the level. The critic roles run read-only on the providers
-# other than the session's own (VAUCHI_AGENT), and every run and every
-# finding's outcome goes into the findings ledger, which `score` totals per
-# role, provider and model. Advisory, not a gate.
-#
-# Agent team: tier a change, run independent critics, score their findings
-[group('tools')]
-[no-cd]
-[script]
-[positional-arguments]
-agent-team cmd *args:
-    set -euo pipefail
-    source scripts/scripts/resolve-repo.sh
-    cmd="$1"
-    shift
-    case "$cmd" in
-        tier|route|review|redteam)
-            dir=$(repo_dir "${1:-}")
-            [ $# -gt 0 ] && shift
-            exec bash scripts/scripts/agent-team.sh "$cmd" "$dir" "$@"
-            ;;
-        *) exec bash scripts/scripts/agent-team.sh "$cmd" "$@" ;;
-    esac
-
 # Check file sizes against thresholds (src: 500/1000, test: 800/1200)
 [group('tools')]
 [script]
@@ -3431,32 +3377,6 @@ drift-ci *args:
         EXTRA_ARGS="$EXTRA_ARGS $arg"
     done
     node dist/index.js --root "{{ justfile_directory() }}" audit --ci --fail-on="$FAIL_ON" $EXTRA_ARGS
-
-# ═══════════════════════════════════════════════════════════════════
-# AI/LLM TOOLS
-# ═══════════════════════════════════════════════════════════════════
-
-# Explore codebase with local LLM (e.g., just tell-me-about "iOS tests")
-[group('tools')]
-tell-me-about *topic:
-    ./scripts/scripts/tell-me-about.sh {{topic}}
-
-# Build/refresh the local semantic search index (Ollama embeddings, no API
-# tokens). Incremental — re-embeds only changed files. Run once, then again
-# after large changes. Index lives in .cache/semsearch.db (gitignored).
-[group('tools')]
-semindex root='.':
-    python3 scripts/scripts/semsearch.py index {{root}}
-
-# Semantic code search — "find code related to X" (e.g.
-# just semsearch "daily rotating mailbox tokens"). Prefer over an Explore
-# agent for locating code; grep still wins for exact strings. Append --code
-# to exclude markdown docs (ADRs/plans) when you want only code. Optional
-# trailing number caps results (default 8).
-[group('tools')]
-[positional-arguments]
-semsearch *query:
-    python3 scripts/scripts/semsearch.py query "$@"
 
 # Find all doc references to a pattern (SP number, problem slug, percentage)
 # Use after implementation to find all docs that need updating.

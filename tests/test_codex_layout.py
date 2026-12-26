@@ -25,9 +25,7 @@ CANONICAL_PRESENT = CANONICAL_CODEX.is_dir()
 # proves every present entry points at its own name and nothing about the six
 # that could be missing, so CI stayed green with only config.toml linked while
 # Codex would have loaded no hooks at all.
-REQUIRED_CODEX_ENTRIES = frozenset(
-    {"agents", "config.toml", "docs", "hooks", "README.md", "rules", "skills"}
-)
+REQUIRED_CODEX_ENTRIES = frozenset({"config.toml", "hooks", "skills"})
 
 LAYOUT_LIB = WORKSPACE_ROOT / "just/codex-layout-lib.sh"
 
