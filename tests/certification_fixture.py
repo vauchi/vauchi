@@ -24,7 +24,7 @@ def sample_report():
                 "concurrent_field_edits_converge",
                 "bounded_clock_skew_converges_to_later_update",
                 "replacement_and_revocation_preserve_active_convergence",
-                "lost_primary_continuity_certification", "emergency_alert_certification",
+                "lost_primary_continuity_certification",
             )
         ],
         "test:release-rg6-observability": [

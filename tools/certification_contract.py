@@ -19,7 +19,9 @@ REQUIRED_CASES = {
             "faulted_relay_delivery_converges_exact_values",
             "duplicate_ohttp_delivery_converges_exact_values",
             "concurrent_field_edits_converge",
-            "bounded_clock_skew_converges_to_later_update", "emergency_alert_certification",
+            "bounded_clock_skew_converges_to_later_update",
+            # emergency_alert_certification is #[ignore]d for alpha: emergency
+            # broadcasts are hidden as an accepted residual (2026-12-05 D-7, private#1509).
         )
     },
     "test:release-rg6-observability": {

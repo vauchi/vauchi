@@ -19,8 +19,8 @@ from tools.release_evidence import EvidenceError, collect_report, read_report, v
 
 class CertificationEvidenceTest(unittest.TestCase):
     # @scenario: release_privacy_multidevice_certification :: One current automated certification report is required
-    def test_complete_report_identifies_seven_lanes_and_26_cases(self):
-        self.assertEqual({"lanes": 7, "cases": 26},
+    def test_complete_report_identifies_seven_lanes_and_25_cases(self):
+        self.assertEqual({"lanes": 7, "cases": 25},
                          validate_report(sample_report(), REVISION, now=NOW))
 
     def test_obsolete_panic_shred_fanout_does_not_satisfy_current_contract(self):
@@ -84,7 +84,7 @@ class CertificationEvidenceTest(unittest.TestCase):
         report["lanes"][0]["cases"].append(
             {"name": "future::additional_scenario", "classname": "vauchi-e2e-tests::it",
              "status": "success"})
-        self.assertEqual({"lanes": 7, "cases": 27},
+        self.assertEqual({"lanes": 7, "cases": 26},
                          validate_report(report, REVISION, now=NOW))
 
     def test_file_boundary_rejects_missing_malformed_and_oversized_json(self):
@@ -99,7 +99,7 @@ class CertificationEvidenceTest(unittest.TestCase):
                     with self.assertRaisesRegex(EvidenceError, "certification evidence"):
                         read_report(path, REVISION, now=NOW)
             path.write_text(json.dumps(sample_report()), encoding="utf-8")
-            self.assertEqual({"lanes": 7, "cases": 26}, read_report(path, REVISION, now=NOW))
+            self.assertEqual({"lanes": 7, "cases": 25}, read_report(path, REVISION, now=NOW))
 
     def test_collect_preserves_pipeline_and_tested_sources_without_test_output(self):
         replies = api_fixtures()
@@ -152,7 +152,7 @@ class CertificationEvidenceTest(unittest.TestCase):
 
     def test_freshness_boundary_uses_original_pipeline_creation(self):
         deadline = datetime(2026, 10, 22, 1, 25, 47, tzinfo=timezone.utc)
-        self.assertEqual({"lanes": 7, "cases": 26},
+        self.assertEqual({"lanes": 7, "cases": 25},
                          validate_report(sample_report(), REVISION, now=deadline))
         with self.assertRaisesRegex(EvidenceError, "older than seven days"):
             validate_report(sample_report(), REVISION, now=deadline + timedelta(microseconds=1))
@@ -196,7 +196,7 @@ else:
                 self.assertEqual(0 if mode == "success" else 1, result.returncode, result.stderr)
                 self.assertNotIn("sensitive-api-marker", result.stdout + result.stderr)
                 if mode == "success":
-                    self.assertEqual({"lanes": 7, "cases": 26}, read_report(output, REVISION))
+                    self.assertEqual({"lanes": 7, "cases": 25}, read_report(output, REVISION))
                 else:
                     self.assertIn("certification evidence:", result.stderr)
                     self.assertFalse(output.exists())
