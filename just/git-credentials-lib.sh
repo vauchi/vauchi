@@ -26,7 +26,7 @@ _git_probe_credential_helper() {
     case "$_GIT_CREDENTIAL_AUTHORITIES_PROBED" in *" $authority "*) return 0 ;; esac
     _GIT_CREDENTIAL_AUTHORITIES_PROBED="$_GIT_CREDENTIAL_AUTHORITIES_PROBED$authority "
 
-    # The authority may hold a token (https://user:token@host): it reaches
+    # The authority may include userinfo before `@`: it reaches
     # git on stdin only, and messages name the bare host.
     host=${authority##*@}
     # Without a helper git has nothing to ask, and an anonymous fetch of
