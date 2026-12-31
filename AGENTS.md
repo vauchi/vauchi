@@ -24,7 +24,8 @@ just help                 # List all recipes
 
 ## Non-Negotiables
 
-- **Principles, Strategy & Vocabulary**: Align with [docs/src/about/principles.md](docs/src/about/principles.md), `_private/strategy/strategy.md` (product/comms rules, explicit non-goals, current gaps), and canonical terms in `_private/docs/CONTEXT.md`.
+- **Principles, Strategy & Vocabulary**: Align with [docs/src/about/principles.md](docs/src/about/principles.md), `_private/strategy/vauchi-strategy.md` (product/comms rules, explicit non-goals, current gaps), and canonical terms in `_private/docs/CONTEXT.md`.
+- **Alpha Closure Rule (until 2027-02-15)**: No new ADRs, no new lint rules, no `P2-*` tidying waves, no desktop work, and no `android-app/display/` deletion until `SC-86` (iOS + Android) and the physical/human alpha gates (`SC-37`, `SC-51`, `SC-52`, `SC-53`, `SC-72`, `SC-82`) close. One-in, one-out: deleting what a replacement supersedes belongs in the same MR, never in a later audit.
 - **Visibility Boundary**: `docs/` is the public mdBook site (`docs.vauchi.app`). Never write plans, designs, investigations, audits, or ADRs to `docs/` — put them in `_private/docs/`.
 - **Git & Protected `main`**: Never work directly on `main`, never force-push `main`, never use `--no-verify` or weaken tests to pass a check. Branch with `just git branch <name> [repos]`. Parallel sessions use workspace slots (`just slot status`), not git worktrees.
 - **TDD & Specs**: Write a failing test first, implement minimally, then refactor. Test public API behavior (not private internals), keep production and test code separate, and trace behavioral tests to `features/*.feature`. See `.claude/docs/test-quality-rules.md`.
